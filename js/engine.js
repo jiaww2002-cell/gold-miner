@@ -705,15 +705,23 @@ class EarMinerEngine {
     });
   }
 
-  _hurtComfort(amount, x, y, msg) {
+  _hurtComfort(amount, x, y, msg, floatLabel) {
     if (this.failed || this.completed) return;
     if (this.wallBumpCooldown > 0) return;
-    this.wallBumpCooldown = 0.38;
-    this.comfort = Math.max(0, this.comfort - amount);
-    this.audio.playBumpWall(amount >= 7);
-    this._addWallBlush(x, y, amount / 6);
-    this.shake = Math.max(this.shake, Math.min(9, amount * 0.7));
+    this.wallBumpCooldown = 0.4;
+    const roundedAmt = Math.max(1, Math.round(amount));
+    this.comfort = Math.max(0, this.comfort - roundedAmt);
+    this.audio.playBumpWall(roundedAmt >= 9);
+    this._addWallBlush(x, y, roundedAmt / 6);
+    this.shake = Math.max(this.shake, Math.min(11, roundedAmt * 0.6));
     this._setMood('ouch', 2.2);
+
+    this._spawnFloatingText(
+      Math.max(110, Math.min(this.S - 110, x)),
+      Math.max(95, Math.min(this.S - 95, y - 14)),
+      floatLabel || `-${roundedAmt}%`,
+      roundedAmt >= 12 ? '#ff5c5c' : '#ff9a8a'
+    );
 
     if (this.comfort <= 40) {
       this._triggerFail();
@@ -1007,7 +1015,9 @@ class EarMinerEngine {
       h.bend = Math.max(-0.85, Math.min(0.85, h.bend + h.vBend));
     }
 
-    // Force-controlled sensitive rim around the outer ring of the earwax (NEVER penalizes inside the bottom safe exit corridor!)
+    // Depth-scaled sensitivity on bare pink ear canal skin:
+    // The CLOSER to the eardrum (center) you touch bare pink skin, the MORE satisfaction is deducted!
+    // Bottom safe exit corridor remains 100% penalty-free for pulling earwax out.
     if (
       !this.failed &&
       !this.completed &&
@@ -1024,23 +1034,51 @@ class EarMinerEngine {
 
       if (!carryingLoose) {
         const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
-        const inSafeExit = this._isInSafeExitChannel(this.toolPos.x, this.toolPos.y);
-        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 14);
-        const touchingHair = !!this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 26);
+        const inSafeExit = this._isInSafeExitChannel(this.toolPos.x, this.toolPos.y) && distT >= CanalGeometry.CANAL_R - 22;
+        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 12);
+        const touchingHair = !!this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 24);
 
-        // Sensitive ring right around the outer perimeter of the earwax (excluding bottom safe exit!)
-        const onOuterWaxRim = distT >= CanalGeometry.CANAL_R - 8 && distT <= CanalGeometry.CANAL_R + 58;
-        if (!inSafeExit && !touchingWax && !touchingHair && onOuterWaxRim) {
-          if (toolSpeed >= 420) {
-            this._hurtComfort(9, this.toolPos.x, this.toolPos.y, '下手太猛戳疼耳壁啦！控制力度慢一点~');
-          } else if (toolSpeed >= 225) {
-            this._hurtComfort(4.5, this.toolPos.x, this.toolPos.y, '力度偏重擦到外圈耳壁了，放慢手速更稳哦~');
+        if (!inSafeExit && !touchingWax && !touchingHair && distT <= CanalGeometry.CANAL_R + 58) {
+          // Closeness to eardrum: 0 at shallow outer rim (r=240) -> 1.0 right at eardrum (r<=72)
+          const closeness = Math.max(0, Math.min(1, (240 - distT) / (240 - 72)));
+          // Deeper skin near the eardrum is far more sensitive, requiring gentler hand speed!
+          const speedThreshold = Math.max(65, 225 - closeness * 155);
+
+          if (toolSpeed >= speedThreshold) {
+            const forceBoost = Math.min(1.5, 0.85 + (toolSpeed - speedThreshold) / 360);
+            if (distT < CanalGeometry.EARDRUM_R && this._isEardrumExposed()) {
+              // Direct eardrum hit — maximum sensitivity!
+              const dmg = Math.round((16 + closeness * 6) * forceBoost);
+              this._hurtComfort(
+                dmg,
+                this.toolPos.x,
+                this.toolPos.y,
+                `💥 危险！碰到最敏感的鼓膜区域（-${dmg}%），快退出来！`,
+                `鼓膜剧痛 -${dmg}%`
+              );
+            } else if (distT < 152) {
+              // Inner deep pink canal wall (right around the eardrum — escalates steeply as distT shrinks!)
+              const dmg = Math.round((6 + closeness * 10) * forceBoost);
+              const label = closeness > 0.68 ? `临近鼓膜 -${dmg}%` : `深层耳壁 -${dmg}%`;
+              this._hurtComfort(
+                dmg,
+                this.toolPos.x,
+                this.toolPos.y,
+                `越靠近鼓膜越敏感！碰到深层粉色耳壁（-${dmg}%），请放慢避开！`,
+                label
+              );
+            } else {
+              // Shallow outer pink rim around the earwax — light penalty controlled by hand speed
+              const dmg = Math.round((3 + closeness * 4) * forceBoost);
+              this._hurtComfort(
+                dmg,
+                this.toolPos.x,
+                this.toolPos.y,
+                `擦到浅层外圈耳壁（-${dmg}%），控制力度轻一点~`,
+                `浅层耳壁 -${dmg}%`
+              );
+            }
           }
-        }
-
-        // Exposed center eardrum: also force-controlled! Gentle touch won't hurt, hard poke hurts!
-        if (!touchingWax && distT < CanalGeometry.EARDRUM_R - 14 && this._isEardrumExposed() && toolSpeed >= 210) {
-          this._hurtComfort(10, this.toolPos.x, this.toolPos.y, '危险！太用力戳到暴露出来的鼓膜啦，轻一点！');
         }
       }
     }
