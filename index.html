@@ -31,6 +31,10 @@
           </div>
         </div>
         <div class="stat-pill">
+          <span class="stat-label">采耳金币</span>
+          <span id="coinTotal" class="stat-value gold-text">0 💰</span>
+        </div>
+        <div class="stat-pill">
           <span class="stat-label">顾客满意度</span>
           <div class="progress-wrap">
             <div class="progress-bar comfort-bar" title="满意度降至 40% 将导致本关失败">
@@ -78,19 +82,32 @@
           <div class="eardrum-zone-tag">⚠️ 轻避外圈粉红耳壁 &amp; 中心鼓膜</div>
         </div>
 
-        <!-- Bottom Tool Dock -->
+        <!-- Live "解压挖耳屎" Step Guide Bar -->
+        <div class="step-guide-bar">
+          <div class="step-main">
+            <span class="step-badge">当前步骤</span>
+            <span id="stepGuideText" class="step-text">步骤 1/4：用【2 精密耳镊】拔除阻挡粗毛</span>
+          </div>
+          <div class="step-counters">
+            <span id="cntHairs" class="cnt-chip">粗毛 0/4</span>
+            <span id="cntWax" class="cnt-chip">耳垢 0/20</span>
+            <span id="cntOil" class="cnt-chip">油渍 0/5</span>
+          </div>
+        </div>
+
+        <!-- Bottom Tool Dock (6 classic ear-cleaning tools) -->
         <nav class="tool-dock" aria-label="采耳工具栏">
           <button class="tool-btn active" data-tool="scoop" data-key="1">
             <span class="tool-key">1</span>
             <span class="tool-emoji">🥄</span>
             <span class="tool-name">环形耳勺</span>
-            <span class="tool-desc">刮剥薄片 · 撬松软垢</span>
+            <span class="tool-desc">撬裂干鳞 · 刮松耳垢</span>
           </button>
           <button class="tool-btn" data-tool="forceps" data-key="2">
             <span class="tool-key">2</span>
             <span class="tool-emoji">✂️</span>
             <span class="tool-name">精密耳镊</span>
-            <span class="tool-desc">按住夹紧 · 整块拔出</span>
+            <span class="tool-desc">拔除粗毛 · 整块拔塞</span>
           </button>
           <button class="tool-btn" data-tool="drops" data-key="3">
             <span class="tool-key">3</span>
@@ -104,17 +121,36 @@
             <span class="tool-name">负压微吸</span>
             <span class="tool-desc">强劲吸除 · 碎屑残渣</span>
           </button>
-          <button class="tool-btn" data-tool="feather" data-key="5">
+          <button class="tool-btn" data-tool="swab" data-key="5">
             <span class="tool-key">5</span>
+            <span class="tool-emoji">🥢</span>
+            <span class="tool-name">医用棉签</span>
+            <span class="tool-desc">擦净油渍 · 消炎收尾</span>
+          </button>
+          <button class="tool-btn" data-tool="feather" data-key="6">
+            <span class="tool-key">6</span>
             <span class="tool-emoji">🪶</span>
             <span class="tool-name">鹅毛棒</span>
-            <span class="tool-desc">轻抚耳道 · 恢复满意度</span>
+            <span class="tool-desc">轻抚耳壁 · 恢复满意度</span>
           </button>
         </nav>
       </section>
 
-      <!-- Right: Outer Ear Map, Golden Specimen Tray & Info Panel -->
+      <!-- Right: Customer Reaction, Outer Ear Map, Golden Specimen Tray & Info Panel -->
       <aside class="side-panel">
+        <div class="panel-card customer-card">
+          <div class="customer-row">
+            <div id="custAvatar" class="cust-avatar">🧑‍💻</div>
+            <div class="cust-info">
+              <div class="cust-top">
+                <span id="custName" class="cust-name">熬夜戴耳机的小陈</span>
+                <span id="custMoodBadge" class="mood-badge calm">😌 放松等待</span>
+              </div>
+              <p id="custQuote" class="cust-quote"></p>
+            </div>
+          </div>
+        </div>
+
         <div class="panel-card earmap-card">
           <div class="panel-header">
             <h2>👂 耳朵外形 · 实时探头定位</h2>
@@ -180,8 +216,8 @@
           <span id="repWeight" class="report-v gold-text">0 mg</span>
         </div>
         <div class="report-item">
-          <span class="report-k">收获金矿数</span>
-          <span id="repPieces" class="report-v">0 块</span>
+          <span class="report-k">本关金币奖励</span>
+          <span id="repCoins" class="report-v gold-text">+0 💰</span>
         </div>
         <div class="report-item">
           <span class="report-k">顾客满意度</span>

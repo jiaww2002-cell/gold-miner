@@ -20,15 +20,22 @@ class EarMinerEngine {
     this.toolPos = { x: this.TCX, y: this.TCY + 75, vx: 0, vy: 0 };
     this.jawOpen = 1.0;
     this.grabbedWax = null;
+    this.grabbedHair = null;
     this.grabOffset = { x: 0, y: 0 };
     this.scoopedWax = null;
+    this.swabDirty = 0; // 0..1 cotton swab tip turns golden as it wipes ear oil!
 
     this.level = null;
     this.waxes = [];
+    this.coarseHairs = [];
+    this.oilStains = [];
     this.extractedList = [];
     this.initialTotalWeight = 1;
     this.extractedWeight = 0;
+    this.coinsEarned = 0;
     this.comfort = 100;
+    this.mood = 'calm'; // 'calm' | 'enjoy' | 'ecstatic' | 'ouch' | 'fail'
+    this.moodTimer = 0;
     this.completed = false;
     this.failed = false;
 
@@ -436,21 +443,30 @@ class EarMinerEngine {
 
   loadLevel(levelObj) {
     this.level = levelObj;
-    this.waxes = levelObj.build();
+    const built = levelObj.build();
+    this.waxes = Array.isArray(built) ? built : built.waxes || [];
+    this.coarseHairs = Array.isArray(built) ? [] : built.coarseHairs || [];
+    this.oilStains = Array.isArray(built) ? [] : built.oilStains || [];
+
     for (const w of this.waxes) {
       this._bakeWaxSprite(w);
     }
     this.extractedList = [];
     this.extractedWeight = 0;
+    this.coinsEarned = 0;
     this.initialTotalWeight = Math.max(
       1,
       this.waxes.reduce((sum, w) => sum + w.weightMg, 0)
     );
     this.comfort = 100;
+    this.mood = 'calm';
+    this.moodTimer = 0;
     this.completed = false;
     this.failed = false;
     this.grabbedWax = null;
+    this.grabbedHair = null;
     this.scoopedWax = null;
+    this.swabDirty = 0;
     this.particles = [];
     this.droplets = [];
     this.floatingTexts = [];
@@ -511,6 +527,12 @@ class EarMinerEngine {
         this.grabbedWax.tugOffsetY = 0;
         this.grabbedWax = null;
       }
+      if (this.grabbedHair) {
+        this.grabbedHair.pullStretch = 0;
+        this.grabbedHair.pullX = this.grabbedHair.tipX;
+        this.grabbedHair.pullY = this.grabbedHair.tipY;
+        this.grabbedHair = null;
+      }
       this.audio.playForcepsClick(false);
     }
     this.scoopedWax = null;
@@ -547,7 +569,37 @@ class EarMinerEngine {
     return best;
   }
 
+  _findCoarseHairAt(x, y, maxDist = 24) {
+    let best = null;
+    let bestD = maxDist;
+    for (const h of this.coarseHairs) {
+      if (h.plucked) continue;
+      const dx = h.tipX - h.rootX;
+      const dy = h.tipY - h.rootY;
+      const lenSq = Math.max(1, dx * dx + dy * dy);
+      const t = Math.max(0.15, Math.min(1, ((x - h.rootX) * dx + (y - h.rootY) * dy) / lenSq));
+      const px = h.rootX + t * dx;
+      const py = h.rootY + t * dy;
+      const d = Math.hypot(x - px, y - py);
+      if (d < bestD) {
+        bestD = d;
+        best = h;
+      }
+    }
+    return best;
+  }
+
   _tryGrabForceps() {
+    // 1. Check blocking coarse ear hairs first (classic "解压挖耳屎" step 1!)
+    const hair = this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 26);
+    if (hair) {
+      this.grabbedHair = hair;
+      hair.pullX = this.toolPos.x;
+      hair.pullY = this.toolPos.y;
+      return;
+    }
+
+    // 2. Otherwise grab topmost wax piece
     const best = this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 16);
     if (best) {
       this.grabbedWax = best;
@@ -559,6 +611,15 @@ class EarMinerEngine {
         this._hint('这块深层耳结石又硬又紧！先用【3 软化滴剂】喷泡软化，或【1 耳勺】撬松四周！');
       }
     }
+  }
+
+  _setMood(mood, duration = 2.0) {
+    if (this.failed) {
+      this.mood = 'fail';
+      return;
+    }
+    this.mood = mood;
+    this.moodTimer = duration;
   }
 
   _emitDroplet() {
@@ -648,6 +709,7 @@ class EarMinerEngine {
     this.audio.playBumpWall(amount >= 7);
     this._addWallBlush(x, y, amount / 6);
     this.shake = Math.max(this.shake, Math.min(9, amount * 0.7));
+    this._setMood('ouch', 2.2);
 
     if (this.comfort <= 40) {
       this._triggerFail();
@@ -655,7 +717,7 @@ class EarMinerEngine {
     }
 
     if (this.comfort <= 58) {
-      this._hint('⚠️ 顾客满意度快跌到 40% 了！快切【5 鹅毛棒】轻抚耳壁恢复！');
+      this._hint('⚠️ 顾客满意度快跌到 40% 了！快切【6 鹅毛棒】轻抚耳壁恢复！');
     } else if (msg) {
       this._hint(msg);
     }
@@ -665,8 +727,10 @@ class EarMinerEngine {
   _triggerFail() {
     if (this.failed) return;
     this.failed = true;
+    this.mood = 'fail';
     this.pointer.down = false;
     this.grabbedWax = null;
+    this.grabbedHair = null;
     this.scoopedWax = null;
     this.audio.setSuctionActive(false);
     this.audio.playFail();
@@ -699,9 +763,12 @@ class EarMinerEngine {
       spriteOy: w.spriteOy
     });
     this.extractedWeight = +(this.extractedWeight + w.weightMg).toFixed(1);
+    const coins = Math.max(5, Math.round(w.weightMg * 0.8));
+    this.coinsEarned += coins;
 
     if (viaSuction) {
       this.audio.playCrumbSuck();
+      this._setMood('enjoy', 1.6);
       this._spawnParticles(this.toolPos.x, this.toolPos.y, 6, {
         color: w.palette.hi,
         minSpd: 18,
@@ -713,7 +780,10 @@ class EarMinerEngine {
       this.audio.playPopExtract(w.weightMg);
       if (w.weightMg >= 35 || w.type === 'plug') {
         this.shake = Math.max(this.shake, 10);
-        this._hint(`🎉 极度解压！整块拔出【${w.name}】+${w.weightMg} mg，耳道瞬间通透！`);
+        this._setMood('ecstatic', 3.0);
+        this._hint(`🎉 极度解压！整块拔出【${w.name}】+${w.weightMg} mg (+${coins}💰)`);
+      } else {
+        this._setMood('enjoy', 2.0);
       }
       this._spawnParticles(w.x, w.y, w.weightMg >= 30 ? 24 : 12, {
         color: '#ffe58f',
@@ -727,7 +797,7 @@ class EarMinerEngine {
     this._spawnFloatingText(
       Math.max(120, Math.min(this.S - 120, w.x)),
       Math.max(110, Math.min(this.S - 110, w.y - 10)),
-      `+${w.weightMg.toFixed(1)} mg`,
+      `+${w.weightMg.toFixed(1)} mg · +${coins}💰`,
       w.weightMg >= 25 ? '#ffd36e' : '#fff2c2'
     );
 
@@ -740,38 +810,114 @@ class EarMinerEngine {
 
   _checkCompletion() {
     if (this.completed || this.failed) return;
-    const remaining = this.waxes.filter((w) => !w.extracted);
-    const pct = this.getCleanPercent();
-    if (remaining.length === 0 || pct >= 99) {
+    const remBigWax = this.waxes.filter((w) => !w.extracted && w.type !== 'crumb').length;
+    const remCrumbs = this.waxes.filter((w) => !w.extracted && w.type === 'crumb').length;
+    const remHairs = this.coarseHairs.filter((h) => !h.plucked).length;
+    const remOil = this.oilStains.filter((o) => !o.cleaned).length;
+
+    if (remBigWax === 0 && remCrumbs === 0 && remHairs === 0 && remOil === 0) {
       this.completed = true;
+      this.mood = 'ecstatic';
       this.audio.setSuctionActive(false);
       this.audio.playVictory();
+      this._spawnParticles(this.TCX, this.TCY, 34, {
+        color: '#fff6c4',
+        minSpd: 35,
+        maxSpd: 160,
+        kind: 'sparkle',
+        life: 1.25
+      });
       if (this.cb.onComplete) {
         this.cb.onComplete({
           totalWeight: this.extractedWeight,
           pieces: this.extractedList.length,
-          comfort: Math.round(this.comfort)
+          comfort: Math.round(this.comfort),
+          coins: this.coinsEarned
         });
       }
     }
   }
 
   getCleanPercent() {
-    const remWeight = this.waxes.reduce((s, w) => s + (w.extracted ? 0 : w.weightMg), 0);
-    const done = Math.max(0, 1 - remWeight / this.initialTotalWeight);
-    const remCount = this.waxes.filter((w) => !w.extracted).length;
-    if (remCount === 0) return 100;
-    return Math.min(99, Math.round(done * 100));
+    const waxRemWeight = this.waxes.reduce((s, w) => s + (w.extracted ? 0 : w.weightMg), 0);
+    const waxDone = Math.max(0, 1 - waxRemWeight / this.initialTotalWeight);
+
+    const hTotal = this.coarseHairs.length;
+    const hDone = hTotal ? this.coarseHairs.filter((h) => h.plucked).length / hTotal : 1;
+
+    const oTotal = this.oilStains.length;
+    const oDone = oTotal
+      ? this.oilStains.reduce((s, o) => s + (o.cleaned ? 1 : Math.max(0, 1 - o.opacity / 0.8)), 0) / oTotal
+      : 1;
+
+    const combined = waxDone * 0.72 + hDone * 0.14 + oDone * 0.14;
+    const allDone =
+      this.waxes.every((w) => w.extracted) &&
+      this.coarseHairs.every((h) => h.plucked) &&
+      this.oilStains.every((o) => o.cleaned);
+    if (allDone) return 100;
+    return Math.min(99, Math.round(combined * 100));
   }
 
-  // Estimate current camera excavation depth (10mm -> 25mm as outer layers clear!)
+  // Live 4-step "解压挖耳屎" guided checklist + recommended tool!
+  getStepGuide() {
+    const hairsTotal = this.coarseHairs.length;
+    const hairsLeft = this.coarseHairs.filter((h) => !h.plucked).length;
+    const hardNeedsSoften = this.waxes.filter((w) => !w.extracted && w.type === 'plug' && w.hardness > 0.45).length;
+    const bigWaxLeft = this.waxes.filter((w) => !w.extracted && w.type !== 'crumb').length;
+    const crumbsLeft = this.waxes.filter((w) => !w.extracted && w.type === 'crumb').length;
+    const oilTotal = this.oilStains.length;
+    const oilLeft = this.oilStains.filter((o) => !o.cleaned).length;
+
+    let recommendedTool = 'scoop';
+    let stepText = '自由清理耳道';
+
+    if (this.comfort <= 62) {
+      recommendedTool = 'feather';
+      stepText = '紧急：用【6 鹅毛棒】轻抚恢复满意度！';
+    } else if (hairsLeft > 0) {
+      recommendedTool = 'forceps';
+      stepText = `步骤 1/4：用【2 精密耳镊】拔除阻挡粗毛（剩 ${hairsLeft} 根）`;
+    } else if (bigWaxLeft > 0) {
+      if (hardNeedsSoften > 0 && bigWaxLeft <= 2) {
+        recommendedTool = 'drops';
+        stepText = '步骤 2/4：用【3 软化滴剂】喷泡软化深层老结石！';
+      } else {
+        const hasLoosePlug = this.waxes.some((w) => !w.extracted && w.type === 'plug' && (w.adhesion <= 0.25 || w.hardness <= 0.45));
+        recommendedTool = hasLoosePlug ? 'forceps' : 'scoop';
+        stepText = hasLoosePlug
+          ? `步骤 2/4：用【2 精密耳镊】整块拔出软化结石！（剩 ${bigWaxLeft} 块）`
+          : `步骤 2/4：用【1 环形耳勺】撬松脆鳞/耳皮并拖出圆镜（剩 ${bigWaxLeft} 块）`;
+      }
+    } else if (crumbsLeft > 0) {
+      recommendedTool = 'suction';
+      stepText = `步骤 3/4：用【4 负压微吸】一键吸净残渣碎屑（剩 ${crumbsLeft} 颗）`;
+    } else if (oilLeft > 0) {
+      recommendedTool = 'swab';
+      stepText = `步骤 4/4：用【5 医用棉签】擦净残余耳油收尾（剩 ${oilLeft} 处）`;
+    } else {
+      recommendedTool = 'feather';
+      stepText = '✨ 完美洁净！耳道焕然一新！';
+    }
+
+    return {
+      hairsDone: hairsTotal - hairsLeft,
+      hairsTotal,
+      waxDone: this.waxes.filter((w) => w.extracted).length,
+      waxTotal: this.waxes.length,
+      oilDone: oilTotal - oilLeft,
+      oilTotal,
+      recommendedTool,
+      stepText
+    };
+  }
+
   getCurrentDepthMm() {
     const pct = this.getCleanPercent();
     return +(9.5 + (pct / 100) * 16.5).toFixed(1);
   }
 
   _isEardrumExposed() {
-    // True if no unextracted plug or crust is covering the center eardrum area
     for (const w of this.waxes) {
       if (w.extracted) continue;
       if (w.type === 'crumb') continue;
@@ -788,7 +934,10 @@ class EarMinerEngine {
         totalWeight: this.extractedWeight,
         pieces: this.extractedList.length,
         maxPiece: this.extractedList.reduce((m, p) => Math.max(m, p.weightMg), 0),
-        depthMm: this.getCurrentDepthMm()
+        depthMm: this.getCurrentDepthMm(),
+        coins: this.coinsEarned,
+        mood: this.mood,
+        guide: this.getStepGuide()
       });
     }
   }
@@ -797,6 +946,12 @@ class EarMinerEngine {
     this.time += dt;
     if (this.wallBumpCooldown > 0) this.wallBumpCooldown -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
+    if (this.moodTimer > 0) {
+      this.moodTimer -= dt;
+      if (this.moodTimer <= 0 && !this.failed && !this.completed) {
+        this.mood = this.comfort <= 60 ? 'ouch' : 'calm';
+      }
+    }
 
     // Clamp tool inside circular lens
     let targetX = this.pointer.x;
@@ -835,21 +990,28 @@ class EarMinerEngine {
       h.bend = Math.max(-0.85, Math.min(0.85, h.bend + h.vBend));
     }
 
-    // Sensitive flesh wall / exposed eardrum contact checks (only when actively pressing a rigid tool without carrying wax)
-    if (!this.failed && !this.completed && this.pointer.down && this.tool !== 'feather' && this.tool !== 'drops') {
+    // Sensitive flesh wall / exposed eardrum contact checks (only when actively pressing a rigid tool without carrying wax/hair)
+    if (
+      !this.failed &&
+      !this.completed &&
+      this.pointer.down &&
+      this.tool !== 'feather' &&
+      this.tool !== 'drops' &&
+      this.tool !== 'swab'
+    ) {
       const carryingLoose =
+        !!this.grabbedHair ||
         (this.grabbedWax && this.grabbedWax.adhesion <= 0.1) ||
         (this.scoopedWax && this.scoopedWax.adhesion <= 0.1);
 
       if (!carryingLoose) {
         const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
-        // Check jabbing outer fleshy ear canal wall ring (when not touching any wax!)
         const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 14);
-        if (!touchingWax && distT > CanalGeometry.CANAL_R + 18 && toolSpeed > 35) {
+        const touchingHair = !!this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 26);
+        if (!touchingWax && !touchingHair && distT > CanalGeometry.CANAL_R + 20 && toolSpeed > 38) {
           this._hurtComfort(7, this.toolPos.x, this.toolPos.y, '哎呀！戳到粉嫩的敏感耳壁啦，轻一点~');
         }
-        // Check poking exposed eardrum right in the center!
-        if (!touchingWax && distT < CanalGeometry.EARDRUM_R - 14 && this._isEardrumExposed() && toolSpeed > 25) {
+        if (!touchingWax && distT < CanalGeometry.EARDRUM_R - 14 && this._isEardrumExposed() && toolSpeed > 28) {
           this._hurtComfort(10, this.toolPos.x, this.toolPos.y, '危险！戳到暴露出来的鼓膜了，满意度暴跌！');
         }
       }
@@ -860,6 +1022,7 @@ class EarMinerEngine {
       else if (this.tool === 'forceps') this._updateForceps(dt, toolSpeed);
       else if (this.tool === 'drops') this._updateDrops(dt);
       else if (this.tool === 'suction') this._updateSuction(dt);
+      else if (this.tool === 'swab') this._updateSwab(dt, toolSpeed);
       else if (this.tool === 'feather') this._updateFeather(dt, toolSpeed);
     }
 
@@ -961,7 +1124,36 @@ class EarMinerEngine {
   }
 
   _updateForceps(dt, toolSpeed) {
-    if (!this.pointer.down || !this.grabbedWax || this.grabbedWax.extracted) return;
+    if (!this.pointer.down) return;
+
+    // 1. Hair plucking physics! Stretch -> PING-PLUCK root out cleanly!
+    if (this.grabbedHair && !this.grabbedHair.plucked) {
+      const h = this.grabbedHair;
+      h.pullX = this.toolPos.x;
+      h.pullY = this.toolPos.y;
+      const pullDist = Math.hypot(h.pullX - h.tipX, h.pullY - h.tipY);
+      h.pullStretch = Math.min(1, pullDist / 36);
+      if (pullDist >= 34) {
+        h.plucked = true;
+        this.grabbedHair = null;
+        this.coinsEarned += 15;
+        this.audio.playHairPluck();
+        this._setMood('enjoy', 1.8);
+        this._spawnParticles(h.rootX, h.rootY, 8, {
+          color: '#fff4cf',
+          kind: 'sparkle',
+          minSpd: 18,
+          maxSpd: 72,
+          life: 0.55
+        });
+        this._spawnFloatingText(h.rootX, h.rootY - 8, '拔除粗毛 +15💰', '#ffe99d');
+        this._emitHud();
+        this._checkCompletion();
+      }
+      return;
+    }
+
+    if (!this.grabbedWax || this.grabbedWax.extracted) return;
     const w = this.grabbedWax;
     const desiredX = this.toolPos.x + this.grabOffset.x;
     const desiredY = this.toolPos.y + this.grabOffset.y;
@@ -1144,6 +1336,48 @@ class EarMinerEngine {
     }
   }
 
+  _updateSwab(dt, toolSpeed) {
+    if (!this.pointer.down || toolSpeed < 12) return;
+    const tx = this.toolPos.x;
+    const ty = this.toolPos.y;
+    let wipedAny = false;
+
+    for (const st of this.oilStains) {
+      if (st.cleaned) continue;
+      const dist = Math.hypot(tx - st.x, ty - st.y);
+      if (dist < Math.max(st.rx, st.ry) + 22) {
+        wipedAny = true;
+        const rate = (0.75 + Math.min(1.5, toolSpeed / 220)) * dt;
+        st.opacity = Math.max(0, st.opacity - rate);
+        this.swabDirty = Math.min(1, this.swabDirty + rate * 0.28);
+        if (st.opacity <= 0.05) {
+          st.opacity = 0;
+          st.cleaned = true;
+          this.coinsEarned += 20;
+          this.audio.playSparkleClean();
+          this._setMood('enjoy', 2.0);
+          this._spawnParticles(st.x, st.y, 10, {
+            color: '#fff9d6',
+            kind: 'sparkle',
+            minSpd: 15,
+            maxSpd: 68,
+            life: 0.7
+          });
+          this._spawnFloatingText(st.x, st.y - 6, '✨ 擦净 +20💰', '#b8f7d4');
+          this._emitHud();
+          this._checkCompletion();
+        }
+      }
+    }
+
+    if (wipedAny) {
+      this.audio.playSwabWipe(Math.min(1, toolSpeed / 260));
+      if (this.comfort < 100) {
+        this.comfort = Math.min(100, this.comfort + dt * 3);
+      }
+    }
+  }
+
   _updateFeather(dt, toolSpeed) {
     if (toolSpeed < 18) return;
     const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
@@ -1265,8 +1499,12 @@ class EarMinerEngine {
     // 2. Pearlescent gleaming eardrum deep at the center of the tunnel
     this._drawCenterEardrum(ctx);
 
-    // 3. Rim hairs lining the 360° canal collar
+    // 2.5 Oily ear-grease smudges revealed under wax (wiped clean with Cotton Swab!)
+    this._drawOilStains(ctx);
+
+    // 3. Rim hairs lining the 360° canal collar + thick pluckable coarse blocking hairs
     this._drawRimHairs(ctx);
+    this._drawCoarseHairs(ctx);
 
     // 4. Multi-layered realistic craggy earwax pieces (Layer 0 deep -> Layer 1 mid -> Layer 2 foreground)
     this._drawWaxes(ctx);
@@ -1376,6 +1614,74 @@ class EarMinerEngine {
     ctx.fillStyle = cone;
     ctx.fill();
 
+    ctx.restore();
+  }
+
+  _drawOilStains(ctx) {
+    ctx.save();
+    for (const st of this.oilStains) {
+      if (st.cleaned || st.opacity <= 0.02) continue;
+      ctx.save();
+      ctx.translate(st.x, st.y);
+      ctx.rotate(st.rot);
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(st.rx, st.ry));
+      g.addColorStop(0, `rgba(218, 168, 52, ${st.opacity * 0.72})`);
+      g.addColorStop(0.58, `rgba(196, 138, 34, ${st.opacity * 0.48})`);
+      g.addColorStop(1, 'rgba(196, 138, 34, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(-st.rx * 0.25, -st.ry * 0.2, st.rx * 0.28, st.ry * 0.16, -0.3, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 248, 214, ${st.opacity * 0.42})`;
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  _drawCoarseHairs(ctx) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    const highlightHairs = this.tool === 'forceps';
+    for (const h of this.coarseHairs) {
+      if (h.plucked) continue;
+      const isGrabbed = this.grabbedHair === h;
+      const tx = isGrabbed ? h.pullX : h.tipX + Math.sin(this.time * 2 + h.rootX) * 1.6;
+      const ty = isGrabbed ? h.pullY : h.tipY + Math.cos(this.time * 2 + h.rootY) * 1.6;
+      const mx = (h.rootX + tx) * 0.5 + h.curveDir * (isGrabbed ? 0.2 : 1);
+      const my = (h.rootY + ty) * 0.5 + h.curveDir * (isGrabbed ? 0.2 : 0.6);
+
+      ctx.beginPath();
+      ctx.arc(h.rootX, h.rootY, isGrabbed ? 4.8 : 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = isGrabbed ? 'rgba(255, 224, 198, 0.78)' : 'rgba(116, 48, 36, 0.5)';
+      ctx.fill();
+
+      if (highlightHairs) {
+        ctx.beginPath();
+        ctx.moveTo(h.rootX, h.rootY);
+        ctx.quadraticCurveTo(mx, my, tx, ty);
+        ctx.strokeStyle = 'rgba(255, 232, 150, 0.35)';
+        ctx.lineWidth = h.thick + 4;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(h.rootX, h.rootY);
+      ctx.quadraticCurveTo(mx, my, tx, ty);
+      ctx.strokeStyle = '#231610';
+      ctx.lineWidth = h.thick;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(h.rootX, h.rootY);
+      ctx.quadraticCurveTo(mx, my, tx, ty);
+      ctx.strokeStyle = 'rgba(255, 235, 215, 0.28)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1676,6 +1982,37 @@ class EarMinerEngine {
           ctx.lineWidth = 2.2;
           ctx.stroke();
         }
+      }
+    } else if (this.tool === 'swab') {
+      // Classic "解压挖耳屎" Medical Cotton Swab — snowy white bud visibly turns golden-yellow as it wipes ear oil!
+      this._drawChromeShaft(ctx, -shaftLen, -12, 6.5, '#f2e0be', '#b8945e');
+
+      const d = this.swabDirty;
+      const tipR = Math.round(252 - d * 24);
+      const tipG = Math.round(250 - d * 68);
+      const tipB = Math.round(244 - d * 168);
+      const edgeR = Math.round(234 - d * 36);
+      const edgeG = Math.round(228 - d * 88);
+      const edgeB = Math.round(218 - d * 172);
+
+      const cottonGrad = ctx.createRadialGradient(8, -4, 3, 6, 0, 24);
+      cottonGrad.addColorStop(0, `rgb(${tipR}, ${tipG}, ${tipB})`);
+      cottonGrad.addColorStop(0.7, `rgb(${edgeR}, ${edgeG}, ${edgeB})`);
+      cottonGrad.addColorStop(1, `rgba(${edgeR - 20}, ${edgeG - 22}, ${edgeB - 20}, 0.92)`);
+
+      ctx.beginPath();
+      ctx.ellipse(6, 0, 23, 12.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = cottonGrad;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(${tipR}, ${tipG}, ${tipB}, 0.65)`;
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.arc(6 + i * 6, (i % 2) * 3, 6.5, 0, Math.PI * 2);
+        ctx.fill();
       }
     } else if (this.tool === 'feather') {
       this._drawChromeShaft(ctx, -shaftLen, -18, 7.5, '#e6c286', '#8d642e');

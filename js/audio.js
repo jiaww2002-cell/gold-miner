@@ -9,6 +9,7 @@ class ASMRAudio {
     this.lastFizzTime = 0;
     this.lastStretchTime = 0;
     this.lastFeatherTime = 0;
+    this.lastSwabTime = 0;
     this.lastBumpTime = 0;
   }
 
@@ -355,6 +356,68 @@ class ASMRAudio {
     lp.connect(g);
     g.connect(this.ctx.destination);
     src.start(now, Math.random() * 1.4, 0.13);
+  }
+
+  // Crisp ASMR hair pluck "twang-pop!"
+  playHairPluck() {
+    if (!this.ensureInit()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340 + Math.random() * 110, now);
+    osc.frequency.exponentialRampToValueAtTime(1180 + Math.random() * 250, now + 0.045);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.15, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
+
+  // Soft cotton swab rubbing / wiping away ear oil
+  playSwabWipe(speed = 0.5) {
+    if (!this.ensureInit()) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastSwabTime < 0.075) return;
+    this.lastSwabTime = now;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1150 + Math.random() * 450, now);
+    bp.Q.setValueAtTime(1.6, now);
+
+    const g = this.ctx.createGain();
+    const vol = Math.min(0.1, 0.03 + speed * 0.055);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now, Math.random() * 1.4, 0.12);
+  }
+
+  // Sparkle clean ding when an oil stain is wiped spotless
+  playSparkleClean() {
+    if (!this.ensureInit()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1318.5, now);
+    osc.frequency.exponentialRampToValueAtTime(1760, now + 0.08);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.07, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
   }
 
   // Soft low thud when bumping canal wall or eardrum

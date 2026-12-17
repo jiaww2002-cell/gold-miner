@@ -3,10 +3,19 @@
 (function () {
   const TOOL_META = {
     scoop: { name: '环形耳勺', hint: '按住撬裂酥脆鳞片，撬松后拖向圆镜边缘拔出' },
-    forceps: { name: '精密耳镊', hint: '对准矿块按住夹紧，稳稳拖向圆镜外圈整块拔出' },
+    forceps: { name: '精密耳镊', hint: '夹住粗毛拉断拔除，或夹稳软化大结石拖出圆镜' },
     drops: { name: '软化滴剂', hint: '按住向硬结石喷洒起泡，大幅软化老矿' },
     suction: { name: '负压微吸', hint: '按住开启强劲吸力，靠近碎屑一键吸光' },
+    swab: { name: '医用棉签', hint: '按住轻擦耳道内的黄色油渍，直至干净闪亮' },
     feather: { name: '鹅毛棒', hint: '轻柔滑过外圈粉红耳壁，恢复顾客满意度' }
+  };
+
+  const MOOD_META = {
+    calm: { label: '😌 放松配合', cls: 'calm' },
+    enjoy: { label: '🥰 好舒服~', cls: 'enjoy' },
+    ecstatic: { label: '🤩 爽翻了！通透！', cls: 'ecstatic' },
+    ouch: { label: '😣 嘶…轻一点！', cls: 'ouch' },
+    fail: { label: '😫 疼死了不采了！', cls: 'fail' }
   };
 
   const LIGHT_NAMES = ['💡 柔光', '💡 临床亮光', '💡 暖金光'];
@@ -37,10 +46,20 @@
   const btnReset = document.getElementById('btnReset');
   const toolBtns = Array.from(document.querySelectorAll('.tool-btn'));
 
+  const coinTotal = document.getElementById('coinTotal');
+  const stepGuideText = document.getElementById('stepGuideText');
+  const cntHairs = document.getElementById('cntHairs');
+  const cntWax = document.getElementById('cntWax');
+  const cntOil = document.getElementById('cntOil');
+  const custAvatar = document.getElementById('custAvatar');
+  const custName = document.getElementById('custName');
+  const custMoodBadge = document.getElementById('custMoodBadge');
+  const custQuote = document.getElementById('custQuote');
+
   // Victory Modal Elements
   const victoryModal = document.getElementById('victoryModal');
   const repWeight = document.getElementById('repWeight');
-  const repPieces = document.getElementById('repPieces');
+  const repCoins = document.getElementById('repCoins');
   const repComfort = document.getElementById('repComfort');
   const repRank = document.getElementById('repRank');
   const btnReplay = document.getElementById('btnReplay');
@@ -342,6 +361,10 @@
   const tray = new SpecimenTray(trayCanvas);
   const earMap = new OuterEarMap(earMapCanvas);
   let currentLevelIdx = 0;
+  let savedCoins = 0;
+  try {
+    savedCoins = Number(localStorage.getItem('gold_miner_coins') || '0') || 0;
+  } catch (_) {}
 
   const engine = new EarMinerEngine(gameCanvas, audio, {
     onHint: (msg) => showToast(msg),
@@ -356,6 +379,8 @@
       if (data.comfort <= 55) comfortFill.classList.add('danger');
       else if (data.comfort < 78) comfortFill.classList.add('warn');
 
+      if (coinTotal) coinTotal.textContent = `${savedCoins + (data.coins || 0)} 💰`;
+
       hudDepth.textContent = `探头深度 ${data.depthMm.toFixed(1)}mm`;
       if (earMapDepth) {
         const zone = data.depthMm < 14 ? '外耳道浅层' : data.depthMm < 20 ? '耳道中段' : '临近鼓膜';
@@ -363,18 +388,51 @@
       }
       earMap.setState(data.cleanPct, data.comfort);
 
+      // Update live Customer Mood Badge
+      if (data.mood && MOOD_META[data.mood] && custMoodBadge) {
+        const m = MOOD_META[data.mood];
+        custMoodBadge.textContent = m.label;
+        custMoodBadge.className = `mood-badge ${m.cls}`;
+      }
+
+      // Update live 4-step "解压挖耳屎" Guide Bar & highlight recommended tool!
+      if (data.guide) {
+        const g = data.guide;
+        if (stepGuideText) stepGuideText.textContent = g.stepText;
+        if (cntHairs) {
+          cntHairs.textContent = `粗毛 ${g.hairsDone}/${g.hairsTotal}`;
+          cntHairs.classList.toggle('done', g.hairsDone >= g.hairsTotal);
+        }
+        if (cntWax) {
+          cntWax.textContent = `耳垢 ${g.waxDone}/${g.waxTotal}`;
+          cntWax.classList.toggle('done', g.waxDone >= g.waxTotal);
+        }
+        if (cntOil) {
+          cntOil.textContent = `油渍 ${g.oilDone}/${g.oilTotal}`;
+          cntOil.classList.toggle('done', g.oilDone >= g.oilTotal);
+        }
+        toolBtns.forEach((b) => {
+          b.classList.toggle('recommended', b.dataset.tool === g.recommendedTool);
+        });
+      }
+
       goldWeight.textContent = `${data.totalWeight.toFixed(1)} mg`;
       pieceCount.textContent = `${data.pieces} 块`;
       maxPiece.textContent = `${data.maxPiece.toFixed(1)} mg`;
       minerRank.textContent = computeRank(data.totalWeight, data.comfort);
     },
     onComplete: (summary) => {
+      savedCoins += summary.coins || 0;
+      try {
+        localStorage.setItem('gold_miner_coins', String(savedCoins));
+      } catch (_) {}
+      if (coinTotal) coinTotal.textContent = `${savedCoins} 💰`;
       repWeight.textContent = `${summary.totalWeight.toFixed(1)} mg`;
-      repPieces.textContent = `${summary.pieces} 块`;
+      if (repCoins) repCoins.textContent = `+${summary.coins || 0} 💰`;
       repComfort.textContent = `${summary.comfort}%`;
       repRank.textContent = computeRank(summary.totalWeight, summary.comfort);
       btnNextLevel.textContent =
-        currentLevelIdx < LEVELS.length - 1 ? '前往下一矿区 →' : '再来一局随机盲盒 →';
+        currentLevelIdx < LEVELS.length - 1 ? '接待下一位顾客 →' : '再来一局随机盲盒 →';
       setTimeout(() => {
         victoryModal.classList.remove('hidden');
       }, 450);
@@ -411,11 +469,18 @@
     const lv = LEVELS[currentLevelIdx];
     levelDiff.textContent = lv.difficulty;
     levelStory.textContent = lv.story;
+    if (lv.customer) {
+      if (custAvatar) custAvatar.textContent = lv.customer.avatar;
+      if (custName) custName.textContent = lv.customer.name;
+      if (custQuote) custQuote.textContent = lv.customer.quote;
+    }
     victoryModal.classList.add('hidden');
     failModal.classList.add('hidden');
     tray.clear();
     engine.loadLevel(lv);
-    showToast(`已开启 ${lv.title}，按住撬松拖向圆镜边缘即可拔出！`);
+    // Auto-select Step 1 tool (forceps for coarse hairs if present, else scoop)
+    selectTool(engine.coarseHairs.length > 0 ? 'forceps' : 'scoop');
+    showToast(`欢迎 ${lv.customer ? lv.customer.name : lv.title}！按顶部步骤轻松清理~`);
   }
 
   toolBtns.forEach((btn) => {
@@ -467,7 +532,8 @@
     else if (e.key === '2') selectTool('forceps');
     else if (e.key === '3') selectTool('drops');
     else if (e.key === '4') selectTool('suction');
-    else if (e.key === '5') selectTool('feather');
+    else if (e.key === '5') selectTool('swab');
+    else if (e.key === '6') selectTool('feather');
     else if (e.key.toLowerCase() === 'r') loadLevelByIndex(currentLevelIdx);
     else if (e.key.toLowerCase() === 'm') btnAudio.click();
   });
