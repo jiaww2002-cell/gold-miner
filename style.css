@@ -145,11 +145,24 @@ html, body {
 }
 
 .progress-bar {
+  position: relative;
   width: 94px;
   height: 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
+}
+
+.threshold-mark {
+  position: absolute;
+  left: 40%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 92, 92, 0.95);
+  box-shadow: 0 0 4px rgba(255, 70, 70, 0.9);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .progress-fill {
@@ -670,9 +683,37 @@ html, body {
 }
 
 .btn-primary:hover,
-.btn-secondary:hover {
+.btn-secondary:hover,
+.btn-danger:hover {
   transform: translateY(-1px);
   filter: brightness(1.07);
+}
+
+.fail-card {
+  border-color: rgba(255, 102, 102, 0.55);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 40px rgba(224, 72, 72, 0.22);
+}
+
+.fail-title {
+  color: #ff8e8e !important;
+}
+
+.danger-text {
+  color: #ff7b7b;
+}
+
+.btn-danger {
+  flex: 1;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  border: none;
+  background: linear-gradient(135deg, #ff7a7a 0%, #d93b3b 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(217, 59, 59, 0.38);
+  transition: transform 0.15s ease, filter 0.15s ease;
 }
 
 /* Responsive */

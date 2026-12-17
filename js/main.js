@@ -6,7 +6,7 @@
     forceps: { name: '精密耳镊', hint: '对准矿块按住夹紧，稳稳向左整块拔出' },
     drops: { name: '软化滴剂', hint: '按住向硬块喷洒起泡，软化顽固老矿' },
     suction: { name: '负压微吸', hint: '按住开启吸力，靠近金砂碎屑一键吸光' },
-    feather: { name: '鹅毛棒', hint: '轻柔滑过耳道壁，安抚并恢复顾客舒适度' }
+    feather: { name: '鹅毛棒', hint: '轻柔滑过耳道壁，安抚并恢复顾客满意度' }
   };
 
   const LIGHT_NAMES = ['💡 柔光', '💡 临床亮光', '💡 暖金光'];
@@ -43,6 +43,12 @@
   const repRank = document.getElementById('repRank');
   const btnReplay = document.getElementById('btnReplay');
   const btnNextLevel = document.getElementById('btnNextLevel');
+
+  // Fail Modal Elements
+  const failModal = document.getElementById('failModal');
+  const failClean = document.getElementById('failClean');
+  const failComfort = document.getElementById('failComfort');
+  const btnRetryFail = document.getElementById('btnRetryFail');
 
   // Specimen Tray Renderer
   class SpecimenTray {
@@ -230,8 +236,8 @@
       comfortFill.style.width = `${data.comfort}%`;
       comfortPct.textContent = `${data.comfort}%`;
       comfortFill.classList.remove('warn', 'danger');
-      if (data.comfort < 45) comfortFill.classList.add('danger');
-      else if (data.comfort < 75) comfortFill.classList.add('warn');
+      if (data.comfort <= 55) comfortFill.classList.add('danger');
+      else if (data.comfort < 78) comfortFill.classList.add('warn');
 
       hudDepth.textContent = `焦距 ${data.depthMm.toFixed(1)}mm`;
       goldWeight.textContent = `${data.totalWeight.toFixed(1)} mg`;
@@ -249,6 +255,11 @@
       setTimeout(() => {
         victoryModal.classList.remove('hidden');
       }, 450);
+    },
+    onFail: (summary) => {
+      failClean.textContent = `${summary.cleanPct}%`;
+      failComfort.textContent = `${summary.comfort}%`;
+      failModal.classList.remove('hidden');
     }
   });
 
@@ -279,6 +290,7 @@
     levelDiff.textContent = lv.difficulty;
     levelStory.textContent = lv.story;
     victoryModal.classList.add('hidden');
+    failModal.classList.add('hidden');
     tray.clear();
     engine.loadLevel(lv);
     showToast(`已进入 ${lv.title}，祝你开采解压！`);
@@ -313,6 +325,10 @@
   });
 
   btnReplay.addEventListener('click', () => {
+    loadLevelByIndex(currentLevelIdx);
+  });
+
+  btnRetryFail.addEventListener('click', () => {
     loadLevelByIndex(currentLevelIdx);
   });
 

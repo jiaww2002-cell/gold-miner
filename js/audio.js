@@ -370,6 +370,32 @@ class ASMRAudio {
       osc.stop(t + 0.6);
     });
   }
+
+  // Descending ouch / fail sound when satisfaction drops to 40%
+  playFail() {
+    if (!this.ensureInit()) return;
+    const now = this.ctx.currentTime;
+    const notes = [360, 290, 210];
+    notes.forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const t = now + i * 0.12;
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.86, t + 0.16);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
 }
 
 window.ASMRAudio = ASMRAudio;

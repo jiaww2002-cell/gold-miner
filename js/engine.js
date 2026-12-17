@@ -29,6 +29,7 @@ class EarMinerEngine {
     this.extractedWeight = 0;
     this.comfort = 100;
     this.completed = false;
+    this.failed = false;
 
     // Visual effects & organic environment
     this.time = 0;
@@ -51,11 +52,11 @@ class EarMinerEngine {
 
   _generateEarHairs() {
     const hairs = [];
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 32; i++) {
       const isTop = i % 2 === 0;
-      const x = 18 + Math.random() * 340;
+      const x = 135 + Math.random() * 235;
       const baseY = isTop ? CanalGeometry.topY(x) - 2 : CanalGeometry.bottomY(x) + 2;
-      const len = 14 + Math.random() * 24 * (1 - x / 420);
+      const len = 12 + Math.random() * 20 * (1 - (x - 120) / 310);
       const baseAngle = isTop
         ? Math.PI * 0.36 + (Math.random() - 0.5) * 0.45
         : -Math.PI * 0.36 + (Math.random() - 0.5) * 0.45;
@@ -66,17 +67,17 @@ class EarMinerEngine {
 
   _generateSkinTexture() {
     const spots = [];
-    for (let i = 0; i < 65; i++) {
-      const x = 40 + Math.random() * 790;
+    for (let i = 0; i < 45; i++) {
+      const x = 140 + Math.random() * 680;
       const isTop = Math.random() > 0.5;
       const wallY = isTop ? CanalGeometry.topY(x) : CanalGeometry.bottomY(x);
-      const y = wallY + (isTop ? -1 : 1) * (10 + Math.random() * 95);
+      const y = wallY + (isTop ? -1 : 1) * (10 + Math.random() * 34);
       spots.push({
         x,
         y,
-        rx: 18 + Math.random() * 44,
-        ry: 8 + Math.random() * 18,
-        alpha: 0.03 + Math.random() * 0.05,
+        rx: 14 + Math.random() * 28,
+        ry: 6 + Math.random() * 11,
+        alpha: 0.03 + Math.random() * 0.045,
         warm: Math.random() > 0.5
       });
     }
@@ -153,6 +154,7 @@ class EarMinerEngine {
     );
     this.comfort = 100;
     this.completed = false;
+    this.failed = false;
     this.grabbedWax = null;
     this.scoopedWax = null;
     this.particles = [];
@@ -197,6 +199,7 @@ class EarMinerEngine {
   }
 
   _onToolPress() {
+    if (this.failed || this.completed) return;
     if (this.tool === 'forceps') {
       this.audio.playForcepsClick(true);
       this._tryGrabForceps();
@@ -314,13 +317,43 @@ class EarMinerEngine {
   }
 
   _hurtComfort(amount, x, y, msg) {
+    if (this.failed || this.completed) return;
     if (this.wallBumpCooldown > 0) return;
-    this.wallBumpCooldown = 0.38;
-    this.comfort = Math.max(15, this.comfort - amount);
-    this.audio.playBumpWall(amount >= 5);
+    this.wallBumpCooldown = 0.36;
+    this.comfort = Math.max(0, this.comfort - amount);
+    this.audio.playBumpWall(amount >= 7);
     this._addWallBlush(x, y, amount / 6);
-    if (msg) this._hint(msg);
+    this.shake = Math.max(this.shake, Math.min(8, amount * 0.65));
+
+    if (this.comfort <= 40) {
+      this._triggerFail();
+      return;
+    }
+
+    if (this.comfort <= 58) {
+      this._hint('⚠️ 顾客满意度快跌到 40% 了！快切【5 鹅毛棒】轻抚恢复！');
+    } else if (msg) {
+      this._hint(msg);
+    }
     this._emitHud();
+  }
+
+  _triggerFail() {
+    if (this.failed) return;
+    this.failed = true;
+    this.pointer.down = false;
+    this.grabbedWax = null;
+    this.scoopedWax = null;
+    this.audio.setSuctionActive(false);
+    this.audio.playFail();
+    this.shake = 12;
+    this._emitHud();
+    if (this.cb.onFail) {
+      this.cb.onFail({
+        cleanPct: this.getCleanPercent(),
+        comfort: Math.round(this.comfort)
+      });
+    }
   }
 
   _extractWax(w, viaSuction = false) {
@@ -432,7 +465,7 @@ class EarMinerEngine {
     const drumLimitX = CanalGeometry.eardrumX(targetY) - 10;
     if (targetX > drumLimitX) {
       if (this.tool !== 'feather' && targetX > drumLimitX + 6) {
-        this._hurtComfort(6, drumLimitX, targetY, '哎呀！碰到敏感的鼓膜了，稍微往左退一点~');
+        this._hurtComfort(10, drumLimitX, targetY, '哎呀！戳到敏感的鼓膜了，满意度大降！');
       }
       targetX = drumLimitX;
     }
@@ -443,12 +476,12 @@ class EarMinerEngine {
     const wallMargin = this.tool === 'feather' ? 2 : 9;
     if (targetY < topWall + wallMargin) {
       if (this.tool !== 'feather' && targetY < topWall - 6 && this.pointer.down) {
-        this._hurtComfort(3.5, targetX, topWall, '轻点轻点~ 刮到上耳道壁啦');
+        this._hurtComfort(7, targetX, topWall, '轻点轻点~ 刮到上耳道壁啦');
       }
       targetY = topWall + wallMargin;
     } else if (targetY > botWall - wallMargin) {
       if (this.tool !== 'feather' && targetY > botWall + 6 && this.pointer.down) {
-        this._hurtComfort(3.5, targetX, botWall, '轻点轻点~ 刮到下耳道壁啦');
+        this._hurtComfort(7, targetX, botWall, '轻点轻点~ 刮到下耳道壁啦');
       }
       targetY = botWall - wallMargin;
     }
@@ -482,12 +515,14 @@ class EarMinerEngine {
       h.bend = Math.max(-0.9, Math.min(0.9, h.bend + h.vBend));
     }
 
-    // Active tool logic
-    if (this.tool === 'scoop') this._updateScoop(dt, toolSpeed);
-    else if (this.tool === 'forceps') this._updateForceps(dt, toolSpeed);
-    else if (this.tool === 'drops') this._updateDrops(dt);
-    else if (this.tool === 'suction') this._updateSuction(dt);
-    else if (this.tool === 'feather') this._updateFeather(dt, toolSpeed);
+    // Active tool logic (paused on fail/complete)
+    if (!this.failed && !this.completed) {
+      if (this.tool === 'scoop') this._updateScoop(dt, toolSpeed);
+      else if (this.tool === 'forceps') this._updateForceps(dt, toolSpeed);
+      else if (this.tool === 'drops') this._updateDrops(dt);
+      else if (this.tool === 'suction') this._updateSuction(dt);
+      else if (this.tool === 'feather') this._updateFeather(dt, toolSpeed);
+    }
 
     // Always update flying droplets & fizzing wax
     this._updateDroplets(dt);
@@ -614,13 +649,13 @@ class EarMinerEngine {
         const pullPower = Math.min(2.2, pullDist / 38);
         this.audio.playStretch(Math.min(1, pullDist / 60));
 
-        // If super hard & dry and player yanks way too far -> slips + slight ouch
+        // If super hard & dry and player yanks way too far -> slips + ouch
         if (w.type === 'hard' && w.hardness > 0.52 && pullDist > 78) {
           this._hurtComfort(
-            4.5,
+            9,
             w.x,
             w.y,
-            '拉扯太疼啦！先用【3 软化滴剂】喷泡软化老矿，再轻松拔出！'
+            '生拉硬拽太疼啦！先用【3 软化滴剂】喷泡软化老矿，再轻松拔出！'
           );
           w.tugOffsetX = 0;
           w.tugOffsetY = 0;
@@ -930,9 +965,9 @@ class EarMinerEngine {
       ctx.translate(sx, sy);
     }
 
-    this._drawCanalBackground(ctx);
-    this._drawEardrum(ctx);
-    this._drawCanalWalls(ctx);
+    this._drawEarBackdropAndOuterShape(ctx);
+    this._drawCanalInteriorClipped(ctx);
+    this._drawEarForegroundDetails(ctx);
     this._drawEarHairs(ctx);
     this._drawExitZone(ctx);
     this._drawWaxes(ctx);
@@ -945,34 +980,269 @@ class EarMinerEngine {
     ctx.restore();
   }
 
-  _drawCanalBackground(ctx) {
-    // Deep organic ear canal lumen gradient (warm rose-amber getting deeper near eardrum)
-    const grad = ctx.createLinearGradient(0, 0, this.W, 0);
-    grad.addColorStop(0, '#c67d69');
-    grad.addColorStop(0.25, '#d48d77');
-    grad.addColorStop(0.6, '#c47664');
-    grad.addColorStop(0.88, '#a45749');
-    grad.addColorStop(1, '#7a3b34');
-    ctx.fillStyle = grad;
+  // Build path for the recessed ear canal cavity carved inside the outer ear
+  _traceCanalCavityPath(ctx, breath) {
+    ctx.beginPath();
+    // Rounded concha opening on left (x ~ 96) flowing into upper canal wall
+    const startX = 102;
+    const startTop = CanalGeometry.topY(startX) + breath * 0.4;
+    const startBot = CanalGeometry.bottomY(startX) - breath * 0.4;
+    const midY = (startTop + startBot) * 0.5;
+
+    ctx.moveTo(startX, startTop);
+    for (let x = startX + 16; x <= 846; x += 16) {
+      ctx.lineTo(x, CanalGeometry.topY(x) + breath * Math.sin(x * 0.008));
+    }
+    // Rounded tympanic pocket around eardrum on right
+    const drumCy = CanalGeometry.centerY(CanalGeometry.EARDRUM_X);
+    ctx.quadraticCurveTo(898, drumCy - 52, 892, drumCy);
+    ctx.quadraticCurveTo(898, drumCy + 54, 846, CanalGeometry.bottomY(846));
+
+    for (let x = 830; x >= startX; x -= 16) {
+      ctx.lineTo(x, CanalGeometry.bottomY(x) - breath * Math.sin(x * 0.008));
+    }
+    // Curved ear concha entrance on left
+    ctx.bezierCurveTo(64, startBot - 22, 64, startTop + 22, startX, startTop);
+    ctx.closePath();
+  }
+
+  // Draw warm studio backdrop + unmistakable sculpted human Ear silhouette (pinna + cutaway canal housing)
+  _drawEarBackdropAndOuterShape(ctx) {
+    const breath = Math.sin(this.time * 1.6) * 1.8;
+
+    // 1. Warm cozy studio backdrop so the ear silhouette stands out crisply
+    const bgGrad = ctx.createRadialGradient(this.W * 0.48, this.H * 0.5, 60, this.W * 0.5, this.H * 0.5, 580);
+    bgGrad.addColorStop(0, '#30211c');
+    bgGrad.addColorStop(0.6, '#1c1310');
+    bgGrad.addColorStop(1, '#0e0908');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, this.W, this.H);
 
-    // Subtle curved depth rings inside the canal lumen for 3D tunnel perspective
+    // Subtle soft ambient glow halo behind the ear
+    const halo = ctx.createRadialGradient(460, 292, 90, 460, 292, 460);
+    halo.addColorStop(0, 'rgba(255, 198, 152, 0.14)');
+    halo.addColorStop(1, 'rgba(255, 198, 152, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, this.W, this.H);
+
+    // 2. Sculpted Human Ear Outer Silhouette (Pinna on left + Anatomical Cutaway Ear Housing to right)
+    const traceOuterEarPath = () => {
+      ctx.beginPath();
+      // Start at upper ear root / temple transition (x=242, y=108)
+      ctx.moveTo(242, 108);
+      // Grand upper Helix arch of the outer ear (耳轮顶部大弧)
+      ctx.bezierCurveTo(212, 34, 128, 18, 74, 62);
+      // Outer left ear curve sweeping down (左外耳廓)
+      ctx.bezierCurveTo(22, 106, 16, 206, 28, 296);
+      ctx.bezierCurveTo(38, 372, 36, 444, 66, 496);
+      // Soft plump rounded Earlobe (耳垂)
+      ctx.bezierCurveTo(96, 548, 170, 560, 212, 514);
+      // Lower attachment curving smoothly into cutaway lower ear wall
+      ctx.bezierCurveTo(228, 496, 240, 480, 256, CanalGeometry.bottomY(256) + 52);
+
+      // Lower anatomical ear skin contour running rightward
+      for (let x = 272; x <= 838; x += 24) {
+        ctx.lineTo(x, CanalGeometry.bottomY(x) + 52 - breath * 0.5 * Math.sin(x * 0.008));
+      }
+      // Rounded inner-ear housing wrapping behind the eardrum
+      const drumCy = CanalGeometry.centerY(CanalGeometry.EARDRUM_X);
+      ctx.bezierCurveTo(926, drumCy + 112, 940, drumCy + 50, 938, drumCy);
+      ctx.bezierCurveTo(940, drumCy - 50, 926, drumCy - 112, 838, CanalGeometry.topY(838) - 52);
+
+      // Upper anatomical ear skin contour returning leftward to upper ear root
+      for (let x = 822; x >= 256; x -= 24) {
+        ctx.lineTo(x, CanalGeometry.topY(x) - 52 + breath * 0.5 * Math.sin(x * 0.008));
+      }
+      ctx.closePath();
+    };
+
+    // Soft drop shadow beneath the entire ear shape
     ctx.save();
-    for (let x = 140; x <= 800; x += 72) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 14;
+    traceOuterEarPath();
+    ctx.fillStyle = '#d99878';
+    ctx.fill();
+    ctx.restore();
+
+    // Rich warm lifelike peach-skin fill on the ear silhouette
+    ctx.save();
+    traceOuterEarPath();
+    const earGrad = ctx.createLinearGradient(24, 30, 880, 540);
+    earGrad.addColorStop(0, '#f7ccb0');
+    earGrad.addColorStop(0.22, '#ebb08e');
+    earGrad.addColorStop(0.55, '#dc9877');
+    earGrad.addColorStop(0.85, '#c77f63');
+    earGrad.addColorStop(1, '#a9624c');
+    ctx.fillStyle = earGrad;
+    ctx.fill();
+
+    // Clip to outer ear shape for sculptural anatomical folds (Helix, Antihelix, Earlobe, Skin texture)
+    ctx.clip();
+
+    // Outer Helix rim curl highlight (耳轮高光卷边)
+    ctx.beginPath();
+    ctx.moveTo(222, 102);
+    ctx.bezierCurveTo(192, 46, 128, 34, 82, 74);
+    ctx.bezierCurveTo(38, 114, 34, 206, 44, 294);
+    ctx.bezierCurveTo(52, 368, 52, 434, 78, 484);
+    ctx.bezierCurveTo(104, 530, 166, 538, 202, 498);
+    ctx.strokeStyle = 'rgba(255, 234, 214, 0.55)';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Scapha recessed shadow groove just inside Helix (耳舟阴影沟)
+    ctx.beginPath();
+    ctx.moveTo(205, 118);
+    ctx.bezierCurveTo(180, 68, 128, 58, 92, 92);
+    ctx.bezierCurveTo(56, 128, 52, 212, 60, 296);
+    ctx.bezierCurveTo(66, 362, 70, 424, 96, 466);
+    ctx.strokeStyle = 'rgba(150, 74, 52, 0.34)';
+    ctx.lineWidth = 16;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Raised Antihelix Y-ridge (对耳轮凸脊)
+    ctx.beginPath();
+    ctx.moveTo(192, 134);
+    ctx.bezierCurveTo(160, 92, 114, 96, 92, 138);
+    ctx.bezierCurveTo(72, 180, 68, 256, 76, 326);
+    ctx.bezierCurveTo(84, 384, 106, 436, 146, 456);
+    ctx.strokeStyle = 'rgba(255, 224, 200, 0.48)';
+    ctx.lineWidth = 13;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Plump rosy glow on the Earlobe (耳垂柔和红润)
+    const lobeGlow = ctx.createRadialGradient(132, 488, 8, 132, 488, 66);
+    lobeGlow.addColorStop(0, 'rgba(246, 152, 132, 0.35)');
+    lobeGlow.addColorStop(1, 'rgba(246, 152, 132, 0)');
+    ctx.fillStyle = lobeGlow;
+    ctx.beginPath();
+    ctx.arc(132, 488, 66, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle cutaway dermis / tissue rim highlight along the canal housing
+    for (const s of this.skinMottles) {
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, s.rx, s.ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = s.warm
+        ? `rgba(255, 216, 190, ${s.alpha})`
+        : `rgba(128, 52, 40, ${s.alpha})`;
+      ctx.fill();
+    }
+
+    // Subtle ear contour edge stroke
+    traceOuterEarPath();
+    ctx.strokeStyle = 'rgba(255, 226, 202, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw the recessed ear canal cavity + depth rings + eardrum clipped cleanly inside the ear
+  _drawCanalInteriorClipped(ctx) {
+    const breath = Math.sin(this.time * 1.6) * 2.0;
+
+    ctx.save();
+    this._traceCanalCavityPath(ctx, breath);
+    ctx.clip();
+
+    // Deep organic ear canal lumen gradient (warm rose-peach to deeper amber-rose near eardrum)
+    const grad = ctx.createLinearGradient(80, 0, 900, 0);
+    grad.addColorStop(0, '#b56c59');
+    grad.addColorStop(0.18, '#cf836f');
+    grad.addColorStop(0.55, '#c27360');
+    grad.addColorStop(0.84, '#9f5244');
+    grad.addColorStop(1, '#71342d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(60, 0, this.W, this.H);
+
+    // 3D cylindrical vertical shading inside the canal (darker near top/bottom walls, brighter center)
+    for (let x = 100; x <= 860; x += 24) {
+      const top = CanalGeometry.topY(x);
+      const bot = CanalGeometry.bottomY(x);
+      const vGrad = ctx.createLinearGradient(0, top, 0, bot);
+      vGrad.addColorStop(0, 'rgba(92, 34, 26, 0.42)');
+      vGrad.addColorStop(0.22, 'rgba(255, 208, 186, 0.08)');
+      vGrad.addColorStop(0.5, 'rgba(255, 216, 194, 0.14)');
+      vGrad.addColorStop(0.78, 'rgba(255, 208, 186, 0.06)');
+      vGrad.addColorStop(1, 'rgba(86, 30, 24, 0.45)');
+      ctx.fillStyle = vGrad;
+      ctx.fillRect(x - 13, top - 8, 26, bot - top + 16);
+    }
+
+    // Subtle curved depth rings inside the canal lumen for 3D tunnel perspective
+    for (let x = 165; x <= 800; x += 72) {
       const cy = CanalGeometry.centerY(x);
       const hh = CanalGeometry.halfHeight(x);
       ctx.beginPath();
       ctx.ellipse(x, cy, 18, hh + 6, 0, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.strokeStyle = 'rgba(110, 46, 36, 0.14)';
+      ctx.strokeStyle = 'rgba(105, 42, 32, 0.17)';
       ctx.lineWidth = 4;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.ellipse(x + 4, cy, 18, hh + 4, 0, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.strokeStyle = 'rgba(255, 212, 185, 0.08)';
+      ctx.strokeStyle = 'rgba(255, 218, 192, 0.1)';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+
+    // Draw pearlescent Eardrum inside the canal recess
+    this._drawEardrum(ctx);
+
+    // Sensitive bump blush ripples inside the canal walls
+    for (const b of this.wallBlushes) {
+      const g = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, b.r);
+      g.addColorStop(0, `rgba(255, 72, 82, ${b.alpha})`);
+      g.addColorStop(1, 'rgba(255, 72, 82, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Crisp inner bevel rim around the ear canal opening + subtle Tragus / Antitragus sculptural accents
+  _drawEarForegroundDetails(ctx) {
+    const breath = Math.sin(this.time * 1.6) * 2.0;
+
+    ctx.save();
+    // Soft recessed shadow rim right along the ear canal border
+    this._traceCanalCavityPath(ctx, breath);
+    ctx.strokeStyle = 'rgba(118, 48, 36, 0.52)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Glossy inner skin edge highlight
+    this._traceCanalCavityPath(ctx, breath);
+    ctx.strokeStyle = 'rgba(255, 224, 200, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Subtle Tragus (耳屏) & Antitragus (对耳屏) soft contour near the ear entrance
+    ctx.beginPath();
+    ctx.moveTo(106, 174);
+    ctx.quadraticCurveTo(132, 160, 152, 172);
+    ctx.strokeStyle = 'rgba(255, 228, 204, 0.45)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(104, 412);
+    ctx.quadraticCurveTo(134, 428, 162, 412);
+    ctx.strokeStyle = 'rgba(255, 228, 204, 0.45)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
     ctx.restore();
   }
 
@@ -1025,93 +1295,6 @@ class EarMinerEngine {
     ctx.restore();
   }
 
-  _drawCanalWalls(ctx) {
-    const breath = Math.sin(this.time * 1.6) * 2.0;
-
-    // Upper flesh wall
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(this.W, 0);
-    for (let x = this.W; x >= 0; x -= 16) {
-      ctx.lineTo(x, CanalGeometry.topY(x) + breath * Math.sin(x * 0.008));
-    }
-    ctx.closePath();
-
-    const topGrad = ctx.createLinearGradient(0, 0, 0, 260);
-    topGrad.addColorStop(0, '#5a2821');
-    topGrad.addColorStop(0.55, '#9d4f43');
-    topGrad.addColorStop(0.88, '#d98f79');
-    topGrad.addColorStop(1, '#f0b29a');
-    ctx.fillStyle = topGrad;
-    ctx.fill();
-
-    // Soft glossy inner rim on upper wall
-    ctx.beginPath();
-    for (let x = 0; x <= this.W; x += 16) {
-      const y = CanalGeometry.topY(x) + breath * Math.sin(x * 0.008);
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = 'rgba(255, 221, 199, 0.35)';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.restore();
-
-    // Lower flesh wall
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(0, this.H);
-    ctx.lineTo(this.W, this.H);
-    for (let x = this.W; x >= 0; x -= 16) {
-      ctx.lineTo(x, CanalGeometry.bottomY(x) - breath * Math.sin(x * 0.008));
-    }
-    ctx.closePath();
-
-    const botGrad = ctx.createLinearGradient(0, this.H, 0, this.H - 260);
-    botGrad.addColorStop(0, '#54231d');
-    botGrad.addColorStop(0.55, '#994c40');
-    botGrad.addColorStop(0.88, '#d88c76');
-    botGrad.addColorStop(1, '#f0b199');
-    ctx.fillStyle = botGrad;
-    ctx.fill();
-
-    // Glossy inner rim on lower wall
-    ctx.beginPath();
-    for (let x = 0; x <= this.W; x += 16) {
-      const y = CanalGeometry.bottomY(x) - breath * Math.sin(x * 0.008);
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = 'rgba(255, 221, 199, 0.32)';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.restore();
-
-    // Subtle organic mottling on wall tissue
-    ctx.save();
-    for (const s of this.skinMottles) {
-      ctx.beginPath();
-      ctx.ellipse(s.x, s.y, s.rx, s.ry, 0, 0, Math.PI * 2);
-      ctx.fillStyle = s.warm
-        ? `rgba(255, 200, 170, ${s.alpha})`
-        : `rgba(110, 38, 30, ${s.alpha})`;
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Sensitive bump blush ripples
-    for (const b of this.wallBlushes) {
-      const g = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, b.r);
-      g.addColorStop(0, `rgba(255, 78, 86, ${b.alpha})`);
-      g.addColorStop(1, 'rgba(255, 78, 86, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
   _drawEarHairs(ctx) {
     ctx.save();
     ctx.lineCap = 'round';
@@ -1133,22 +1316,30 @@ class EarMinerEngine {
   }
 
   _drawExitZone(ctx) {
-    // Subtle golden glow strip on left edge so player clearly sees extraction zone
-    const g = ctx.createLinearGradient(0, 0, CanalGeometry.EXIT_X + 20, 0);
-    g.addColorStop(0, 'rgba(255, 214, 110, 0.22)');
-    g.addColorStop(0.7, 'rgba(255, 214, 110, 0.05)');
+    // Soft golden extraction glow neatly framed at the ear canal entrance
+    const cy = CanalGeometry.centerY(CanalGeometry.EXIT_X);
+    const g = ctx.createRadialGradient(CanalGeometry.EXIT_X + 4, cy, 10, CanalGeometry.EXIT_X + 4, cy, 115);
+    g.addColorStop(0, 'rgba(255, 218, 120, 0.24)');
+    g.addColorStop(0.6, 'rgba(255, 214, 110, 0.07)');
     g.addColorStop(1, 'rgba(255, 214, 110, 0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, CanalGeometry.EXIT_X + 20, this.H);
+    ctx.beginPath();
+    ctx.ellipse(CanalGeometry.EXIT_X + 6, cy, 42, 118, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Soft dashed extraction threshold line
+    // Soft dashed extraction threshold arc right at the ear opening
     ctx.save();
     ctx.setLineDash([6, 8]);
     ctx.beginPath();
-    ctx.moveTo(CanalGeometry.EXIT_X, CanalGeometry.topY(CanalGeometry.EXIT_X) + 8);
-    ctx.lineTo(CanalGeometry.EXIT_X, CanalGeometry.bottomY(CanalGeometry.EXIT_X) - 8);
-    ctx.strokeStyle = 'rgba(255, 224, 140, 0.26)';
-    ctx.lineWidth = 1.6;
+    ctx.moveTo(CanalGeometry.EXIT_X + 10, CanalGeometry.topY(CanalGeometry.EXIT_X + 10) + 12);
+    ctx.quadraticCurveTo(
+      CanalGeometry.EXIT_X - 12,
+      cy,
+      CanalGeometry.EXIT_X + 10,
+      CanalGeometry.bottomY(CanalGeometry.EXIT_X + 10) - 12
+    );
+    ctx.strokeStyle = 'rgba(255, 224, 140, 0.38)';
+    ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.restore();
   }
@@ -1532,19 +1723,19 @@ class EarMinerEngine {
     ctx.fillRect(0, 0, this.W, this.H);
     ctx.restore();
 
-    // Realistic dark circular endoscope lens vignette
+    // Gentle vignette so the full sculpted outer ear silhouette stays bright and clear
     ctx.save();
     const vig = ctx.createRadialGradient(
       this.W * 0.5,
       this.H * 0.5,
-      this.H * 0.42,
+      this.H * 0.58,
       this.W * 0.5,
       this.H * 0.5,
-      this.W * 0.62
+      this.W * 0.68
     );
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vig.addColorStop(0.75, 'rgba(10, 4, 2, 0.28)');
-    vig.addColorStop(1, 'rgba(6, 2, 1, 0.86)');
+    vig.addColorStop(0.78, 'rgba(10, 5, 3, 0.16)');
+    vig.addColorStop(1, 'rgba(6, 2, 1, 0.52)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, this.W, this.H);
 

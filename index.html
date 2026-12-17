@@ -31,9 +31,12 @@
           </div>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">顾客舒适度</span>
+          <span class="stat-label">顾客满意度</span>
           <div class="progress-wrap">
-            <div class="progress-bar comfort-bar"><div id="comfortFill" class="progress-fill comfort-fill"></div></div>
+            <div class="progress-bar comfort-bar" title="满意度降至 40% 将导致本关失败">
+              <div id="comfortFill" class="progress-fill comfort-fill"></div>
+              <span class="threshold-mark" title="40% 失败红线"></span>
+            </div>
             <span id="comfortPct" class="stat-value">100%</span>
           </div>
         </div>
@@ -103,7 +106,7 @@
             <span class="tool-key">5</span>
             <span class="tool-emoji">🪶</span>
             <span class="tool-name">鹅毛棒</span>
-            <span class="tool-desc">轻抚耳道 · 恢复舒适</span>
+            <span class="tool-desc">轻抚耳道 · 恢复满意度</span>
           </button>
         </nav>
       </section>
@@ -145,7 +148,7 @@
             <div class="tip-row"><span class="tip-dot gold"></span><span><b>薄片金箔：</b>用 <b>耳勺</b> 沿耳壁刮下，或用 <b>耳镊</b> 夹剥</span></div>
             <div class="tip-row"><span class="tip-dot amber"></span><span><b>硬核老矿：</b>先滴 <b>软化滴剂</b> 起泡，再撬边 + <b>耳镊</b> 整块拔出</span></div>
             <div class="tip-row"><span class="tip-dot sand"></span><span><b>碎屑金砂：</b>切换 <b>负压微吸</b> 一键扫光</span></div>
-            <div class="tip-row"><span class="tip-dot pink"></span><span><b>呵护耳道：</b>别猛戳耳壁和鼓膜，不舒服时用 <b>鹅毛棒</b> 抚平</span></div>
+            <div class="tip-row"><span class="tip-dot pink"></span><span><b>呵护耳道：</b>别猛戳耳壁和鼓膜，满意度降至 <b>40%</b> 会直接失败！快用 <b>鹅毛棒</b> 抚平</span></div>
           </div>
         </div>
       </aside>
@@ -169,7 +172,7 @@
           <span id="repPieces" class="report-v">0 块</span>
         </div>
         <div class="report-item">
-          <span class="report-k">顾客舒适度</span>
+          <span class="report-k">顾客满意度</span>
           <span id="repComfort" class="report-v">100%</span>
         </div>
         <div class="report-item">
@@ -181,6 +184,30 @@
       <div class="modal-actions">
         <button id="btnReplay" class="btn-secondary">再挖一次</button>
         <button id="btnNextLevel" class="btn-primary">前往下一矿区 →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level Fail Modal (Satisfaction <= 40%) -->
+  <div id="failModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="failTitle">
+    <div class="modal-card fail-card">
+      <div class="modal-sparkles">😣 💢 👂</div>
+      <h2 id="failTitle" class="fail-title">顾客满意度跌至 40% · 本关失败！</h2>
+      <p id="failSub" class="modal-sub">哎呀！下手太重把顾客弄疼了，顾客直接躲开了！请重新开启本关，记得轻柔操作并善用【鹅毛棒】安抚哦～</p>
+
+      <div class="report-grid">
+        <div class="report-item">
+          <span class="report-k">当前清理进度</span>
+          <span id="failClean" class="report-v">0%</span>
+        </div>
+        <div class="report-item">
+          <span class="report-k">顾客满意度</span>
+          <span id="failComfort" class="report-v danger-text">40%</span>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnRetryFail" class="btn-danger">↻ 重新开启本关</button>
       </div>
     </div>
   </div>
