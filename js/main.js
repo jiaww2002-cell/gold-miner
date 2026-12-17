@@ -1,12 +1,12 @@
-// Main UI Controller & Golden Specimen Tray Renderer for "黄金矿工"
+// Main UI Controller, Outer Ear Depth Map & Realistic Specimen Tray for "黄金矿工"
 
 (function () {
   const TOOL_META = {
-    scoop: { name: '环形耳勺', hint: '按住沿耳壁刮剥薄片，撬松后向左拖出' },
-    forceps: { name: '精密耳镊', hint: '对准矿块按住夹紧，稳稳向左整块拔出' },
-    drops: { name: '软化滴剂', hint: '按住向硬块喷洒起泡，软化顽固老矿' },
-    suction: { name: '负压微吸', hint: '按住开启吸力，靠近金砂碎屑一键吸光' },
-    feather: { name: '鹅毛棒', hint: '轻柔滑过耳道壁，安抚并恢复顾客满意度' }
+    scoop: { name: '环形耳勺', hint: '按住撬裂酥脆鳞片，撬松后拖向圆镜边缘拔出' },
+    forceps: { name: '精密耳镊', hint: '对准矿块按住夹紧，稳稳拖向圆镜外圈整块拔出' },
+    drops: { name: '软化滴剂', hint: '按住向硬结石喷洒起泡，大幅软化老矿' },
+    suction: { name: '负压微吸', hint: '按住开启强劲吸力，靠近碎屑一键吸光' },
+    feather: { name: '鹅毛棒', hint: '轻柔滑过外圈粉红耳壁，恢复顾客满意度' }
   };
 
   const LIGHT_NAMES = ['💡 柔光', '💡 临床亮光', '💡 暖金光'];
@@ -14,6 +14,8 @@
   // DOM Elements
   const gameCanvas = document.getElementById('gameCanvas');
   const trayCanvas = document.getElementById('trayCanvas');
+  const earMapCanvas = document.getElementById('earMapCanvas');
+  const earMapDepth = document.getElementById('earMapDepth');
   const levelSelect = document.getElementById('levelSelect');
   const cleanFill = document.getElementById('cleanFill');
   const cleanPct = document.getElementById('cleanPct');
@@ -50,7 +52,160 @@
   const failComfort = document.getElementById('failComfort');
   const btnRetryFail = document.getElementById('btnRetryFail');
 
-  // Specimen Tray Renderer
+  // Sculpted Human Ear Silhouette + Real-time Endoscope Probe Depth Map
+  class OuterEarMap {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.W = canvas.width;
+      this.H = canvas.height;
+      this.cleanPct = 0;
+      this.comfort = 100;
+      this.t = 0;
+      this._loop();
+    }
+
+    setState(cleanPct, comfort) {
+      this.cleanPct = cleanPct;
+      this.comfort = comfort;
+    }
+
+    _loop() {
+      const tick = () => {
+        this.t += 0.04;
+        this._draw();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+
+    _draw() {
+      const ctx = this.ctx;
+      ctx.clearRect(0, 0, this.W, this.H);
+
+      // 1. Sculpted Outer Human Ear Silhouette on Left (x=18..105) + Ear Canal Cutaway to Right (x=96..294)
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(96, 36);
+      // Helix arch
+      ctx.bezierCurveTo(84, 8, 44, 6, 26, 26);
+      // Outer left rim -> Earlobe
+      ctx.bezierCurveTo(10, 46, 12, 84, 24, 114);
+      ctx.bezierCurveTo(36, 138, 72, 142, 88, 122);
+      ctx.bezierCurveTo(96, 112, 102, 106, 114, 104);
+      // Lower cutaway ear canal housing
+      ctx.bezierCurveTo(165, 102, 232, 104, 276, 98);
+      ctx.bezierCurveTo(302, 92, 304, 52, 276, 46);
+      // Upper cutaway ear canal housing
+      ctx.bezierCurveTo(232, 40, 165, 42, 114, 40);
+      ctx.closePath();
+
+      const skinGrad = ctx.createLinearGradient(16, 12, 290, 130);
+      skinGrad.addColorStop(0, '#f8cfb4');
+      skinGrad.addColorStop(0.35, '#e8a887');
+      skinGrad.addColorStop(0.85, '#c97e61');
+      skinGrad.addColorStop(1, '#a65e48');
+      ctx.fillStyle = skinGrad;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 224, 198, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Helix inner fold & Antihelix curves on outer ear
+      ctx.beginPath();
+      ctx.moveTo(86, 36);
+      ctx.bezierCurveTo(74, 18, 46, 18, 34, 34);
+      ctx.bezierCurveTo(22, 50, 24, 82, 34, 104);
+      ctx.strokeStyle = 'rgba(138, 62, 42, 0.38)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(78, 44);
+      ctx.bezierCurveTo(64, 32, 46, 36, 42, 56);
+      ctx.bezierCurveTo(38, 76, 44, 96, 62, 104);
+      ctx.strokeStyle = 'rgba(255, 228, 206, 0.48)';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // 2. Inner Ear Canal Tunnel Cutout (x=72..276)
+      ctx.beginPath();
+      ctx.moveTo(72, 56);
+      ctx.bezierCurveTo(126, 54, 210, 56, 268, 54);
+      ctx.quadraticCurveTo(286, 72, 268, 90);
+      ctx.bezierCurveTo(210, 88, 126, 90, 72, 88);
+      ctx.bezierCurveTo(54, 82, 54, 62, 72, 56);
+      ctx.closePath();
+
+      const tunnelGrad = ctx.createLinearGradient(68, 72, 282, 72);
+      tunnelGrad.addColorStop(0, '#9c4b3f');
+      tunnelGrad.addColorStop(0.55, '#bd6456');
+      tunnelGrad.addColorStop(1, '#7a332e');
+      ctx.fillStyle = tunnelGrad;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(85, 26, 20, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Remaining wax mass indicator inside mini canal (shrinks as you clean!)
+      const remainRatio = Math.max(0, 1 - this.cleanPct / 100);
+      if (remainRatio > 0.02) {
+        const wx = 175 + (1 - remainRatio) * 65;
+        const wrx = 18 + remainRatio * 48;
+        ctx.beginPath();
+        ctx.ellipse(wx, 72, wrx, 12, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(226, 188, 86, 0.78)';
+        ctx.fill();
+      }
+
+      // Tiny pearlescent Eardrum at deep right end
+      ctx.beginPath();
+      ctx.ellipse(273, 72, 6, 17, -0.15, 0, Math.PI * 2);
+      ctx.fillStyle = '#f5d4cb';
+      ctx.fill();
+
+      // 3. Live Endoscope Camera Probe & LED Beam advancing deeper into the ear!
+      const probeX = 116 + (this.cleanPct / 100) * 124;
+      // Sleek probe line entering from left ear opening
+      ctx.beginPath();
+      ctx.moveTo(4, 76);
+      ctx.lineTo(probeX, 72);
+      ctx.strokeStyle = '#d7e2ec';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Cone of endoscope light from probe tip
+      const beam = ctx.createLinearGradient(probeX, 72, probeX + 42, 72);
+      beam.addColorStop(0, 'rgba(255, 240, 180, 0.55)');
+      beam.addColorStop(1, 'rgba(255, 240, 180, 0)');
+      ctx.beginPath();
+      ctx.moveTo(probeX, 72);
+      ctx.lineTo(probeX + 44, 54);
+      ctx.lineTo(probeX + 44, 90);
+      ctx.closePath();
+      ctx.fillStyle = beam;
+      ctx.fill();
+
+      // Glowing camera tip dot (turns red pulse if satisfaction gets low!)
+      const pulse = 3.5 + Math.sin(this.t * 3) * 1.2;
+      ctx.beginPath();
+      ctx.arc(probeX, 72, pulse, 0, Math.PI * 2);
+      ctx.fillStyle = this.comfort <= 55 ? '#ff6b6b' : '#ffe27a';
+      ctx.fill();
+
+      // Crisp subtle labels
+      ctx.font = '10px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      ctx.fillStyle = 'rgba(255, 236, 214, 0.72)';
+      ctx.fillText('耳廓', 36, 134);
+      ctx.fillText('鼓膜', 266, 114);
+
+      ctx.restore();
+    }
+  }
+
+  // Specimen Tray Renderer (shows exact hyper-detailed baked wax sprites dropping onto brass velvet dish!)
   class SpecimenTray {
     constructor(canvas) {
       this.canvas = canvas;
@@ -68,22 +223,21 @@
 
     addItem(wax) {
       trayEmptyHint.classList.add('hidden');
-      // Scale down proportionally so even a colossal nugget fits nicely on the velvet dish
-      const scale = wax.type === 'hard' ? 0.56 : wax.type === 'soft' ? 0.65 : wax.type === 'flake' ? 0.68 : 0.95;
-      // Pick a nice resting spot inside the circular dish
+      const scale =
+        wax.type === 'plug' ? 0.38 : wax.type === 'crust' ? 0.45 : wax.type === 'wall_skin' ? 0.52 : 0.85;
       const angle = Math.random() * Math.PI * 2;
-      const dist = Math.random() * (wax.type === 'hard' ? 42 : 76);
-      const targetX = this.W * 0.5 + Math.cos(angle) * dist * 1.15;
-      const targetY = this.H * 0.52 + Math.sin(angle) * dist * 0.72;
+      const dist = Math.random() * (wax.type === 'plug' ? 32 : 66);
+      const targetX = this.W * 0.5 + Math.cos(angle) * dist * 1.2;
+      const targetY = this.H * 0.52 + Math.sin(angle) * dist * 0.68;
 
       this.items.push({
         wax,
         scale,
         x: targetX,
-        y: targetY - 40,
+        y: targetY - 36,
         targetY,
         vy: 0,
-        rot: (Math.random() - 0.5) * 1.2,
+        rot: (Math.random() - 0.5) * 1.5,
         settled: false,
         flash: 1.0
       });
@@ -120,36 +274,33 @@
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.W, this.H);
 
-      // Velvet collector dish background
       const dishGrad = ctx.createRadialGradient(
         this.W * 0.5,
         this.H * 0.48,
-        16,
+        14,
         this.W * 0.5,
         this.H * 0.52,
-        142
+        136
       );
       dishGrad.addColorStop(0, '#362720');
       dishGrad.addColorStop(0.76, '#1f1613');
       dishGrad.addColorStop(1, '#120d0b');
 
       ctx.beginPath();
-      ctx.ellipse(this.W * 0.5, this.H * 0.52, 136, 98, 0, 0, Math.PI * 2);
+      ctx.ellipse(this.W * 0.5, this.H * 0.52, 134, 86, 0, 0, Math.PI * 2);
       ctx.fillStyle = dishGrad;
       ctx.fill();
 
-      // Brushed brass tray rim
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(230, 178, 84, 0.55)';
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.ellipse(this.W * 0.5, this.H * 0.52, 126, 89, 0, 0, Math.PI * 2);
+      ctx.ellipse(this.W * 0.5, this.H * 0.52, 124, 78, 0, 0, Math.PI * 2);
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(255, 224, 150, 0.2)';
       ctx.stroke();
 
-      // Draw every collected golden specimen
       for (const it of this.items) {
         const w = it.wax;
         ctx.save();
@@ -157,60 +308,26 @@
         ctx.rotate(it.rot);
         ctx.scale(it.scale, it.scale);
 
-        // Shadow
-        ctx.save();
-        ctx.translate(3, 5);
-        this._tracePoly(ctx, w.points);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-        ctx.fill();
-        ctx.restore();
-
-        // Body
-        this._tracePoly(ctx, w.points);
-        const g = ctx.createRadialGradient(-w.rx * 0.25, -w.ry * 0.25, 2, 0, 0, Math.max(w.rx, w.ry));
-        g.addColorStop(0, w.palette.hi);
-        g.addColorStop(0.6, w.palette.base);
-        g.addColorStop(1, w.palette.shade);
-        ctx.fillStyle = g;
-        ctx.fill();
-
-        ctx.strokeStyle = it.flash > 0.1 ? `rgba(255, 244, 180, ${0.4 + it.flash * 0.6})` : w.palette.rim;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        // Specular golden shine
-        ctx.beginPath();
-        ctx.ellipse(-w.rx * 0.25, -w.ry * 0.25, w.rx * 0.34, w.ry * 0.2, -0.35, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 248, 220, 0.35)';
-        ctx.fill();
-
+        if (w.sprite) {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetX = 3;
+          ctx.shadowOffsetY = 5;
+          ctx.drawImage(w.sprite, -w.spriteOx, -w.spriteOy);
+        }
         ctx.restore();
       }
-    }
-
-    _tracePoly(ctx, pts) {
-      if (!pts || pts.length < 3) return;
-      ctx.beginPath();
-      const len = pts.length;
-      ctx.moveTo((pts[len - 1].x + pts[0].x) * 0.5, (pts[len - 1].y + pts[0].y) * 0.5);
-      for (let i = 0; i < len; i++) {
-        const p = pts[i];
-        const n = pts[(i + 1) % len];
-        ctx.quadraticCurveTo(p.x, p.y, (p.x + n.x) * 0.5, (p.y + n.y) * 0.5);
-      }
-      ctx.closePath();
     }
   }
 
   function computeRank(weightMg, comfort) {
-    if (weightMg >= 260 && comfort >= 85) return '传奇掘金王';
-    if (weightMg >= 160 && comfort >= 80) return '黄金采耳大师';
-    if (weightMg >= 80) return '金牌掘金手';
-    if (weightMg >= 30) return '熟练采耳师';
+    if (weightMg >= 380 && comfort >= 85) return '传奇掘金王';
+    if (weightMg >= 240 && comfort >= 80) return '黄金采耳大师';
+    if (weightMg >= 130) return '金牌掘金手';
+    if (weightMg >= 50) return '熟练采耳师';
     return '见习矿工';
   }
 
-  // Toast Notification
   let toastTimer = null;
   function showToast(msg) {
     toastBanner.textContent = msg;
@@ -218,12 +335,12 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastBanner.classList.remove('show');
-    }, 3000);
+    }, 3200);
   }
 
-  // Initialize Core Systems
   const audio = new ASMRAudio();
   const tray = new SpecimenTray(trayCanvas);
+  const earMap = new OuterEarMap(earMapCanvas);
   let currentLevelIdx = 0;
 
   const engine = new EarMinerEngine(gameCanvas, audio, {
@@ -239,7 +356,13 @@
       if (data.comfort <= 55) comfortFill.classList.add('danger');
       else if (data.comfort < 78) comfortFill.classList.add('warn');
 
-      hudDepth.textContent = `焦距 ${data.depthMm.toFixed(1)}mm`;
+      hudDepth.textContent = `探头深度 ${data.depthMm.toFixed(1)}mm`;
+      if (earMapDepth) {
+        const zone = data.depthMm < 14 ? '外耳道浅层' : data.depthMm < 20 ? '耳道中段' : '临近鼓膜';
+        earMapDepth.textContent = `${zone} ${data.depthMm.toFixed(1)}mm`;
+      }
+      earMap.setState(data.cleanPct, data.comfort);
+
       goldWeight.textContent = `${data.totalWeight.toFixed(1)} mg`;
       pieceCount.textContent = `${data.pieces} 块`;
       maxPiece.textContent = `${data.maxPiece.toFixed(1)} mg`;
@@ -263,7 +386,6 @@
     }
   });
 
-  // Populate Level Dropdown
   LEVELS.forEach((lv, idx) => {
     const opt = document.createElement('option');
     opt.value = String(idx);
@@ -293,10 +415,9 @@
     failModal.classList.add('hidden');
     tray.clear();
     engine.loadLevel(lv);
-    showToast(`已进入 ${lv.title}，祝你开采解压！`);
+    showToast(`已开启 ${lv.title}，按住撬松拖向圆镜边缘即可拔出！`);
   }
 
-  // Event Listeners
   toolBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       audio.ensureInit();
@@ -340,7 +461,6 @@
     }
   });
 
-  // Keyboard shortcuts (1-5 switch tools, R reset, M mute)
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
     if (e.key === '1') selectTool('scoop');
@@ -352,7 +472,6 @@
     else if (e.key.toLowerCase() === 'm') btnAudio.click();
   });
 
-  // Boot Game!
   selectTool('scoop');
   loadLevelByIndex(0);
   engine.start();

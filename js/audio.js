@@ -135,6 +135,34 @@ class ASMRAudio {
     src.start(now, Math.random() * 1.5, 0.07);
   }
 
+  // Crisp dry flaky crunch / crack sound when prying open layered crusty earwax!
+  playCrackCrunch(intensity = 0.9) {
+    if (!this.ensureInit()) return;
+    const now = this.ctx.currentTime;
+    const bursts = 3;
+    for (let i = 0; i < bursts; i++) {
+      const t = now + i * (0.018 + Math.random() * 0.014);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2100 + Math.random() * 1800, t);
+      bp.Q.setValueAtTime(3.2, t);
+
+      const g = this.ctx.createGain();
+      const vol = Math.min(0.22, (0.09 + intensity * 0.09) * (1 - i * 0.2));
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.ctx.destination);
+      src.start(t, Math.random() * 1.5, 0.05);
+    }
+  }
+
   // Tacky waxy tension sound while tugging a big plug
   playStretch(tension = 0.5) {
     if (!this.ensureInit()) return;

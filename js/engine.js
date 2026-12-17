@@ -1,4 +1,4 @@
-// Core Canvas Physics, Endoscope Renderer & Tactile Tool Engine for "黄金矿工"
+// First-Person 360° Photorealistic Circular Endoscope Engine for "黄金矿工"
 
 class EarMinerEngine {
   constructor(canvas, audio, callbacks) {
@@ -7,21 +7,22 @@ class EarMinerEngine {
     this.audio = audio;
     this.cb = callbacks || {};
 
-    this.W = CanalGeometry.WIDTH;
-    this.H = CanalGeometry.HEIGHT;
+    this.S = CanalGeometry.SIZE;
+    this.CX = CanalGeometry.CX;
+    this.CY = CanalGeometry.CY;
+    this.TCX = CanalGeometry.TUNNEL_CX;
+    this.TCY = CanalGeometry.TUNNEL_CY;
 
-    this.tool = 'scoop'; // 'scoop' | 'forceps' | 'drops' | 'suction' | 'feather'
-    this.lightMode = 0; // 0: warm soft, 1: bright clinical, 2: golden glow
+    this.tool = 'scoop';
+    this.lightMode = 0; // 0: natural warm LED, 1: crisp clinical white, 2: golden amber
 
-    // Pointer & tool state
-    this.pointer = { x: 240, y: 290, down: false, inside: false };
-    this.toolPos = { x: 240, y: 290, vx: 0, vy: 0 };
-    this.jawOpen = 1.0; // 1 = wide open, 0 = clamped
+    this.pointer = { x: this.TCX, y: this.TCY + 75, down: false, inside: false };
+    this.toolPos = { x: this.TCX, y: this.TCY + 75, vx: 0, vy: 0 };
+    this.jawOpen = 1.0;
     this.grabbedWax = null;
     this.grabOffset = { x: 0, y: 0 };
     this.scoopedWax = null;
 
-    // Level state
     this.level = null;
     this.waxes = [];
     this.extractedList = [];
@@ -31,67 +32,353 @@ class EarMinerEngine {
     this.completed = false;
     this.failed = false;
 
-    // Visual effects & organic environment
     this.time = 0;
     this.shake = 0;
     this.particles = [];
     this.droplets = [];
     this.floatingTexts = [];
     this.wallBlushes = [];
-    this.hairs = this._generateEarHairs();
-    this.skinMottles = this._generateSkinTexture();
     this.lastDropEmit = 0;
     this.lastHintTime = 0;
     this.wallBumpCooldown = 0;
 
+    // Generate live swaying rim hairs around the 360° canal entrance
+    this.rimHairs = this._generateRimHairs();
+
+    // Bake photorealistic circular ear canal base & foreground flesh overlay onto offscreen canvases
+    this.bgCanvas = this._bakeTunnelBase();
+    this.fgFleshCanvas = this._bakeForegroundFleshOverhang();
+
     this._raf = null;
     this._lastTs = 0;
-
     this._bindEvents();
   }
 
-  _generateEarHairs() {
+  _generateRimHairs() {
     const hairs = [];
-    for (let i = 0; i < 32; i++) {
-      const isTop = i % 2 === 0;
-      const x = 135 + Math.random() * 235;
-      const baseY = isTop ? CanalGeometry.topY(x) - 2 : CanalGeometry.bottomY(x) + 2;
-      const len = 12 + Math.random() * 20 * (1 - (x - 120) / 310);
-      const baseAngle = isTop
-        ? Math.PI * 0.36 + (Math.random() - 0.5) * 0.45
-        : -Math.PI * 0.36 + (Math.random() - 0.5) * 0.45;
-      hairs.push({ x, baseY, len, baseAngle, bend: 0, vBend: 0, isTop });
+    const count = 115;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
+      // More dense on lower & side rims just like real endoscope shots
+      const isTopDense = Math.sin(a) < -0.55;
+      if (isTopDense && Math.random() < 0.45) continue;
+      const r = CanalGeometry.CANAL_R - 4 + Math.random() * 24;
+      const bx = this.TCX + Math.cos(a) * r;
+      const by = this.TCY + Math.sin(a) * r;
+      const len = 12 + Math.random() * 22;
+      const inwardAngle = a + Math.PI + (Math.random() - 0.5) * 0.65;
+      hairs.push({
+        x: bx,
+        y: by,
+        len,
+        baseAngle: inwardAngle,
+        bend: 0,
+        vBend: 0,
+        shiny: Math.random() < 0.45,
+        thick: 0.7 + Math.random() * 0.9
+      });
     }
     return hairs;
   }
 
-  _generateSkinTexture() {
-    const spots = [];
-    for (let i = 0; i < 45; i++) {
-      const x = 140 + Math.random() * 680;
-      const isTop = Math.random() > 0.5;
-      const wallY = isTop ? CanalGeometry.topY(x) : CanalGeometry.bottomY(x);
-      const y = wallY + (isTop ? -1 : 1) * (10 + Math.random() * 34);
-      spots.push({
-        x,
-        y,
-        rx: 14 + Math.random() * 28,
-        ry: 6 + Math.random() * 11,
-        alpha: 0.03 + Math.random() * 0.045,
-        warm: Math.random() > 0.5
-      });
+  // Offscreen photorealistic deep ear canal + curved pink walls + glistening rim texture
+  _bakeTunnelBase() {
+    const c = document.createElement('canvas');
+    c.width = this.S;
+    c.height = this.S;
+    const ctx = c.getContext('2d');
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(this.CX, this.CY, CanalGeometry.LENS_R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Deep radial ear canal wall perspective gradient (bright luminous pink outside -> deep warm rose core)
+    const rad = ctx.createRadialGradient(
+      this.TCX,
+      this.TCY,
+      26,
+      this.TCX,
+      this.TCY,
+      CanalGeometry.LENS_R + 18
+    );
+    rad.addColorStop(0, '#4f201e');
+    rad.addColorStop(0.24, '#873d3a');
+    rad.addColorStop(0.45, '#bd645c');
+    rad.addColorStop(0.62, '#dc8174');
+    rad.addColorStop(0.78, '#ee9b85');
+    rad.addColorStop(0.92, '#f6b895');
+    rad.addColorStop(1, '#f9cba3');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, this.S, this.S);
+
+    // Subtle concentric organic skin folds tapering down into the dark tunnel
+    for (let r = 90; r <= 235; r += 26) {
+      ctx.beginPath();
+      ctx.arc(this.TCX, this.TCY, r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(110, 36, 32, 0.12)';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(this.TCX, this.TCY + 2, r + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 224, 200, 0.11)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
     }
-    return spots;
+
+    // Wet specular mucosal streaks radiating along the inner pink tunnel walls
+    for (let i = 0; i < 42; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r1 = 105 + Math.random() * 75;
+      const r2 = r1 + 18 + Math.random() * 34;
+      ctx.beginPath();
+      ctx.moveTo(this.TCX + Math.cos(a) * r1, this.TCY + Math.sin(a) * r1);
+      ctx.lineTo(this.TCX + Math.cos(a) * r2, this.TCY + Math.sin(a) * r2);
+      ctx.strokeStyle = `rgba(255, 238, 224, ${0.04 + Math.random() * 0.08})`;
+      ctx.lineWidth = 2 + Math.random() * 4;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    // Organic fine skin micro-pores & glistening dry rim flecks around the tunnel collar
+    for (let i = 0; i < 320; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = CanalGeometry.CANAL_R - 18 + (Math.random() - 0.35) * 44;
+      const px = this.TCX + Math.cos(a) * r;
+      const py = this.TCY + Math.sin(a) * r;
+      const isGlint = Math.random() < 0.38;
+      ctx.beginPath();
+      ctx.arc(px, py, isGlint ? 0.9 + Math.random() * 1.6 : 1.2 + Math.random() * 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = isGlint
+        ? `rgba(255, 250, 238, ${0.25 + Math.random() * 0.45})`
+        : `rgba(182, 146, 98, ${0.14 + Math.random() * 0.22})`;
+      ctx.fill();
+    }
+
+    ctx.restore();
+    return c;
+  }
+
+  // Soft out-of-focus foreground fleshy ear opening overhang (upper bright peach lobe + rosy lower rim)
+  _bakeForegroundFleshOverhang() {
+    const c = document.createElement('canvas');
+    c.width = this.S;
+    c.height = this.S;
+    const ctx = c.getContext('2d');
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(this.CX, this.CY, CanalGeometry.LENS_R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Thick luminous upper skin overhang (matches the bright creamy-peach top third of real endoscope footage!)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(this.S, 0);
+    ctx.lineTo(this.S, 238);
+    ctx.bezierCurveTo(this.S * 0.72, 192, this.S * 0.32, 198, 0, 252);
+    ctx.closePath();
+
+    const topGrad = ctx.createRadialGradient(this.CX - 10, 96, 20, this.CX, 150, 270);
+    topGrad.addColorStop(0, '#ffd4a6');
+    topGrad.addColorStop(0.45, '#f6b189');
+    topGrad.addColorStop(0.82, '#e48d78');
+    topGrad.addColorStop(1, 'rgba(218, 122, 108, 0.94)');
+    ctx.fillStyle = topGrad;
+    ctx.shadowColor = 'rgba(92, 28, 22, 0.45)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    ctx.fill();
+
+    // Creamy bright LED bounce highlight on the upper skin curve
+    const topHi = ctx.createRadialGradient(this.CX - 22, 118, 10, this.CX - 10, 125, 165);
+    topHi.addColorStop(0, 'rgba(255, 248, 232, 0.48)');
+    topHi.addColorStop(0.6, 'rgba(255, 226, 192, 0.14)');
+    topHi.addColorStop(1, 'rgba(255, 220, 180, 0)');
+    ctx.fillStyle = topHi;
+    ctx.fillRect(0, 0, this.S, 240);
+    ctx.restore();
+
+    // Soft rosy fleshy lower-left & lower-right cheek/canal rim frame
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(this.CX, this.CY, CanalGeometry.LENS_R + 4, 0, Math.PI * 2);
+    ctx.arc(this.TCX, this.TCY, CanalGeometry.CANAL_R + 12, 0, Math.PI * 2, true);
+    ctx.clip('evenodd');
+
+    const rimGrad = ctx.createRadialGradient(
+      this.TCX,
+      this.TCY,
+      CanalGeometry.CANAL_R + 6,
+      this.CX,
+      this.CY,
+      CanalGeometry.LENS_R + 10
+    );
+    rimGrad.addColorStop(0, 'rgba(212, 112, 100, 0.08)');
+    rimGrad.addColorStop(0.32, 'rgba(232, 132, 118, 0.72)');
+    rimGrad.addColorStop(0.7, 'rgba(244, 156, 134, 0.94)');
+    rimGrad.addColorStop(1, 'rgba(250, 186, 152, 0.98)');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(0, 0, this.S, this.S);
+    ctx.restore();
+
+    ctx.restore();
+    return c;
+  }
+
+  // Bake each earwax piece into a hyper-detailed jagged, layered, flaky macro texture!
+  _bakeWaxSprite(w) {
+    const pad = 26;
+    const bw = Math.ceil((w.rx + pad) * 2);
+    const bh = Math.ceil((w.ry + pad) * 2);
+    const c = document.createElement('canvas');
+    c.width = bw;
+    c.height = bh;
+    const ctx = c.getContext('2d');
+    const ox = bw * 0.5;
+    const oy = bh * 0.5;
+
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    const traceJagged = (pts) => {
+      if (!pts || pts.length < 3) return;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.closePath();
+    };
+
+    // 1. Base irregular body fill (rich organic 3D shading)
+    traceJagged(w.points);
+    const bg = ctx.createRadialGradient(
+      -w.rx * 0.22,
+      -w.ry * 0.28,
+      Math.max(2, w.rx * 0.08),
+      0,
+      0,
+      Math.max(w.rx, w.ry) * 1.15
+    );
+    bg.addColorStop(0, w.palette.hi);
+    bg.addColorStop(0.42, w.palette.mid);
+    bg.addColorStop(0.8, w.palette.low);
+    bg.addColorStop(1, w.palette.dark);
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    // 2. Clip inside jagged contour for overlapping flaky strata, crevices, pores & wet glints
+    ctx.save();
+    ctx.clip();
+
+    // Deep dark shadow cavities tucked inside the wax mass (gives huge 3D craggy realism like the photo!)
+    for (const s of w.strata) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      traceJagged(s.pts);
+      if (s.shade < 0.3) {
+        // Dark hollow oxidized crevice
+        ctx.fillStyle = w.palette.dark;
+        ctx.globalAlpha = 0.72;
+        ctx.fill();
+      } else if (s.shade < 0.68) {
+        // Overlapping mid-yellow scale with dark drop shadow underneath
+        ctx.shadowColor = 'rgba(35, 14, 3, 0.55)';
+        ctx.shadowBlur = 5;
+        ctx.shadowOffsetX = 2;
+        ctx.shadowOffsetY = 3;
+        ctx.fillStyle = w.palette.mid;
+        ctx.globalAlpha = 0.86;
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = 'rgba(255, 245, 210, 0.35)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      } else {
+        // Crisp bright dry top-peeling papery scale!
+        ctx.shadowColor = 'rgba(42, 18, 4, 0.5)';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetX = 1.5;
+        ctx.shadowOffsetY = 2.5;
+        ctx.fillStyle = w.palette.hi;
+        ctx.globalAlpha = 0.9;
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = w.palette.low;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Sharp dark fracture lines across the crusty surface
+    for (const cr of w.cracks) {
+      ctx.beginPath();
+      ctx.moveTo(cr.x1, cr.y1);
+      ctx.quadraticCurveTo(cr.xm, cr.ym, cr.x2, cr.y2);
+      ctx.strokeStyle = 'rgba(42, 16, 4, 0.62)';
+      ctx.lineWidth = cr.w;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Highlight lip along crack edge
+      ctx.beginPath();
+      ctx.moveTo(cr.x1 + 1, cr.y1 - 1);
+      ctx.quadraticCurveTo(cr.xm + 1, cr.ym - 1, cr.x2 + 1, cr.y2 - 1);
+      ctx.strokeStyle = 'rgba(255, 248, 222, 0.35)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    // Fine organic flaky macro-grain speckles
+    const grainCount = Math.min(180, Math.floor((w.rx * w.ry) / 22));
+    for (let i = 0; i < grainCount; i++) {
+      const gx = (Math.random() - 0.5) * w.rx * 1.9;
+      const gy = (Math.random() - 0.5) * w.ry * 1.9;
+      const gr = 0.7 + Math.random() * 2.0;
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fillStyle =
+        Math.random() > 0.45
+          ? `rgba(255, 248, 218, ${0.12 + Math.random() * 0.22})`
+          : `rgba(54, 22, 6, ${0.14 + Math.random() * 0.22})`;
+      ctx.fill();
+    }
+
+    // Crisp white wet LED pinpoint reflections (hyper-realistic macro endoscope cue!)
+    for (const gl of w.glints) {
+      ctx.beginPath();
+      ctx.arc(gl.x, gl.y, gl.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 253, 245, 0.62)';
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // 3. Sharp crisp jagged edge rim highlight & dark outline
+    traceJagged(w.points);
+    ctx.strokeStyle = w.palette.rim;
+    ctx.lineWidth = w.type === 'crumb' ? 0.9 : 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+    w.sprite = c;
+    w.spriteOx = ox;
+    w.spriteOy = oy;
   }
 
   _bindEvents() {
     const getPos = (e) => {
       const rect = this.canvas.getBoundingClientRect();
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const clientX = e.touches && e.touches.length ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches && e.touches.length ? e.touches[0].clientY : e.clientY;
       return {
-        x: ((clientX - rect.left) / rect.width) * this.W,
-        y: ((clientY - rect.top) / rect.height) * this.H
+        x: ((clientX - rect.left) / rect.width) * this.S,
+        y: ((clientY - rect.top) / rect.height) * this.S
       };
     };
 
@@ -134,18 +421,25 @@ class EarMinerEngine {
     this.canvas.addEventListener('mouseleave', onLeave);
 
     this.canvas.addEventListener('touchstart', onDown, { passive: false });
-    window.addEventListener('touchmove', (e) => {
-      if (this.pointer.down) {
-        e.preventDefault();
-        onMove(e);
-      }
-    }, { passive: false });
+    window.addEventListener(
+      'touchmove',
+      (e) => {
+        if (this.pointer.down) {
+          e.preventDefault();
+          onMove(e);
+        }
+      },
+      { passive: false }
+    );
     window.addEventListener('touchend', onUp);
   }
 
   loadLevel(levelObj) {
     this.level = levelObj;
     this.waxes = levelObj.build();
+    for (const w of this.waxes) {
+      this._bakeWaxSprite(w);
+    }
     this.extractedList = [];
     this.extractedWeight = 0;
     this.initialTotalWeight = Math.max(
@@ -235,66 +529,91 @@ class EarMinerEngine {
     return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
   }
 
-  _tryGrabForceps() {
-    const tx = this.toolPos.x;
-    const ty = this.toolPos.y;
-    // Prioritize larger / grabbable pieces within jaw tip
-    const priority = { hard: 4, soft: 3, flake: 2, crumb: 1 };
+  // Pick topmost layer wax piece under (x, y) so outer crusts are realistically peeled before deep plugs
+  _findTopWaxAt(x, y, pad = 14) {
     let best = null;
-    let bestScore = -1;
-
+    let bestScore = -1e9;
     for (const w of this.waxes) {
       if (w.extracted) continue;
-      if (this._hitTestWax(tx, ty, w, 14)) {
-        const dist = Math.hypot(tx - w.x, ty - w.y);
-        const score = priority[w.type] * 100 - dist;
-        if (score > bestScore) {
-          bestScore = score;
-          best = w;
-        }
+      if (!this._hitTestWax(x, y, w, pad)) continue;
+      const dist = Math.hypot(x - w.x, y - w.y);
+      const looseBonus = w.adhesion <= 0.08 ? 40 : 0;
+      const score = w.layer * 200 + looseBonus - dist;
+      if (score > bestScore) {
+        bestScore = score;
+        best = w;
       }
     }
+    return best;
+  }
 
+  _tryGrabForceps() {
+    const best = this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 16);
     if (best) {
       this.grabbedWax = best;
-      this.grabOffset.x = best.x - tx;
-      this.grabOffset.y = best.y - ty;
+      this.grabOffset.x = best.x - this.toolPos.x;
+      this.grabOffset.y = best.y - this.toolPos.y;
       best.highlightFlash = 1.0;
 
-      if (best.type === 'hard' && best.hardness > 0.52 && best.adhesion > 0.35) {
-        this._hint('这块老矿又硬又紧！先用【软化滴剂】喷泡软化，或用【耳勺】撬松边缘哦');
+      if (best.type === 'plug' && best.hardness > 0.55 && best.adhesion > 0.35) {
+        this._hint('这块深层耳结石又硬又紧！先用【3 软化滴剂】喷泡软化，或【1 耳勺】撬松四周！');
       }
     }
   }
 
   _emitDroplet() {
-    const tx = this.toolPos.x + 8;
-    const ty = this.toolPos.y + 4;
-    for (let i = 0; i < 2; i++) {
+    const tx = this.toolPos.x;
+    const ty = this.toolPos.y - 6;
+    for (let i = 0; i < 3; i++) {
       this.droplets.push({
-        x: tx + (Math.random() - 0.5) * 6,
-        y: ty + (Math.random() - 0.5) * 6,
-        vx: 115 + Math.random() * 85,
-        vy: (Math.random() - 0.5) * 55 + 18,
-        r: 4 + Math.random() * 2.5,
-        life: 0.75
+        x: tx + (Math.random() - 0.5) * 14,
+        y: ty + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 70,
+        vy: -30 + (Math.random() - 0.5) * 50,
+        r: 4 + Math.random() * 3,
+        life: 0.45
       });
     }
     this.audio.playDropFizz();
   }
 
+  // Spawn real interactive dry crumb flakes when cracking a crusty earwax sheet!
+  _shedDryCrumbs(parentWax, count = 2) {
+    if (parentWax.hasShedCrumbs) return;
+    parentWax.hasShedCrumbs = true;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sz = 7 + Math.random() * 6;
+      const crumb = createWaxPiece({
+        type: 'crumb',
+        x: parentWax.x + Math.cos(a) * (parentWax.rx * 0.45),
+        y: parentWax.y + Math.sin(a) * (parentWax.ry * 0.45),
+        rx: sz * 1.1,
+        ry: sz * 0.78,
+        layer: 2,
+        adhesion: 0
+      });
+      crumb.vx = Math.cos(a) * (40 + Math.random() * 60);
+      crumb.vy = Math.sin(a) * (40 + Math.random() * 60);
+      this._bakeWaxSprite(crumb);
+      this.waxes.push(crumb);
+      this.initialTotalWeight += crumb.weightMg;
+    }
+  }
+
   _spawnParticles(x, y, count, opts = {}) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (opts.minSpd ?? 20) + Math.random() * (opts.maxSpd ?? 90);
+      const spd = (opts.minSpd ?? 20) + Math.random() * (opts.maxSpd ?? 95);
       this.particles.push({
-        x: x + (Math.random() - 0.5) * (opts.spread ?? 10),
-        y: y + (Math.random() - 0.5) * (opts.spread ?? 10),
+        x: x + (Math.random() - 0.5) * (opts.spread ?? 12),
+        y: y + (Math.random() - 0.5) * (opts.spread ?? 12),
         vx: Math.cos(a) * spd + (opts.biasX ?? 0),
         vy: Math.sin(a) * spd + (opts.biasY ?? 0),
-        r: (opts.minR ?? 1.8) + Math.random() * (opts.maxR ?? 3.2),
-        color: opts.color || '#ffd984',
-        kind: opts.kind || 'dust', // 'dust' | 'bubble' | 'sparkle'
+        r: (opts.minR ?? 1.8) + Math.random() * (opts.maxR ?? 3.6),
+        color: opts.color || '#f4e3a4',
+        kind: opts.kind || 'flake', // 'flake' | 'bubble' | 'sparkle'
+        rot: Math.random() * Math.PI * 2,
         life: (opts.life ?? 0.65) * (0.7 + Math.random() * 0.5),
         maxLife: opts.life ?? 0.65
       });
@@ -313,17 +632,22 @@ class EarMinerEngine {
   }
 
   _addWallBlush(x, y, strength = 1.0) {
-    this.wallBlushes.push({ x, y, r: 22 + strength * 24, alpha: Math.min(0.65, 0.35 + strength * 0.25) });
+    this.wallBlushes.push({
+      x,
+      y,
+      r: 28 + strength * 26,
+      alpha: Math.min(0.7, 0.38 + strength * 0.25)
+    });
   }
 
   _hurtComfort(amount, x, y, msg) {
     if (this.failed || this.completed) return;
     if (this.wallBumpCooldown > 0) return;
-    this.wallBumpCooldown = 0.36;
+    this.wallBumpCooldown = 0.38;
     this.comfort = Math.max(0, this.comfort - amount);
     this.audio.playBumpWall(amount >= 7);
     this._addWallBlush(x, y, amount / 6);
-    this.shake = Math.max(this.shake, Math.min(8, amount * 0.65));
+    this.shake = Math.max(this.shake, Math.min(9, amount * 0.7));
 
     if (this.comfort <= 40) {
       this._triggerFail();
@@ -331,7 +655,7 @@ class EarMinerEngine {
     }
 
     if (this.comfort <= 58) {
-      this._hint('⚠️ 顾客满意度快跌到 40% 了！快切【5 鹅毛棒】轻抚恢复！');
+      this._hint('⚠️ 顾客满意度快跌到 40% 了！快切【5 鹅毛棒】轻抚耳壁恢复！');
     } else if (msg) {
       this._hint(msg);
     }
@@ -346,7 +670,7 @@ class EarMinerEngine {
     this.scoopedWax = null;
     this.audio.setSuctionActive(false);
     this.audio.playFail();
-    this.shake = 12;
+    this.shake = 13;
     this._emitHud();
     if (this.cb.onFail) {
       this.cb.onFail({
@@ -370,7 +694,9 @@ class EarMinerEngine {
       ry: w.ry,
       points: w.points,
       palette: w.palette,
-      textureDots: w.textureDots
+      sprite: w.sprite,
+      spriteOx: w.spriteOx,
+      spriteOy: w.spriteOy
     });
     this.extractedWeight = +(this.extractedWeight + w.weightMg).toFixed(1);
 
@@ -378,31 +704,31 @@ class EarMinerEngine {
       this.audio.playCrumbSuck();
       this._spawnParticles(this.toolPos.x, this.toolPos.y, 6, {
         color: w.palette.hi,
-        minSpd: 15,
-        maxSpd: 55,
+        minSpd: 18,
+        maxSpd: 60,
         kind: 'sparkle',
         life: 0.45
       });
     } else {
       this.audio.playPopExtract(w.weightMg);
-      if (w.weightMg >= 25) {
-        this.shake = Math.max(this.shake, 9);
-        this._hint(`🎉 哇塞！整块拔出【${w.name}】+${w.weightMg} mg，太解压了！`);
+      if (w.weightMg >= 35 || w.type === 'plug') {
+        this.shake = Math.max(this.shake, 10);
+        this._hint(`🎉 极度解压！整块拔出【${w.name}】+${w.weightMg} mg，耳道瞬间通透！`);
       }
-      this._spawnParticles(Math.max(40, w.x), w.y, w.weightMg >= 25 ? 24 : 12, {
-        color: '#ffe07d',
-        minSpd: 35,
-        maxSpd: 140,
+      this._spawnParticles(w.x, w.y, w.weightMg >= 30 ? 24 : 12, {
+        color: '#ffe58f',
+        minSpd: 40,
+        maxSpd: 145,
         kind: 'sparkle',
-        life: 0.9
+        life: 0.85
       });
     }
 
     this._spawnFloatingText(
-      Math.max(85, Math.min(this.W - 110, w.x)),
-      Math.max(60, w.y - 12),
+      Math.max(120, Math.min(this.S - 120, w.x)),
+      Math.max(110, Math.min(this.S - 110, w.y - 10)),
       `+${w.weightMg.toFixed(1)} mg`,
-      w.weightMg >= 20 ? '#ffd36e' : '#fff0be'
+      w.weightMg >= 25 ? '#ffd36e' : '#fff2c2'
     );
 
     if (this.cb.onExtract) {
@@ -413,11 +739,10 @@ class EarMinerEngine {
   }
 
   _checkCompletion() {
-    if (this.completed) return;
+    if (this.completed || this.failed) return;
     const remaining = this.waxes.filter((w) => !w.extracted);
     const pct = this.getCleanPercent();
     if (remaining.length === 0 || pct >= 99) {
-      // Auto-clear any microscopic leftover if 99%+
       this.completed = true;
       this.audio.setSuctionActive(false);
       this.audio.playVictory();
@@ -439,6 +764,22 @@ class EarMinerEngine {
     return Math.min(99, Math.round(done * 100));
   }
 
+  // Estimate current camera excavation depth (10mm -> 25mm as outer layers clear!)
+  getCurrentDepthMm() {
+    const pct = this.getCleanPercent();
+    return +(9.5 + (pct / 100) * 16.5).toFixed(1);
+  }
+
+  _isEardrumExposed() {
+    // True if no unextracted plug or crust is covering the center eardrum area
+    for (const w of this.waxes) {
+      if (w.extracted) continue;
+      if (w.type === 'crumb') continue;
+      if (this._hitTestWax(this.TCX, this.TCY, w, 12)) return false;
+    }
+    return true;
+  }
+
   _emitHud() {
     if (this.cb.onHudUpdate) {
       this.cb.onHudUpdate({
@@ -447,7 +788,7 @@ class EarMinerEngine {
         totalWeight: this.extractedWeight,
         pieces: this.extractedList.length,
         maxPiece: this.extractedList.reduce((m, p) => Math.max(m, p.weightMg), 0),
-        depthMm: +(Math.max(2.0, (this.toolPos.x / CanalGeometry.EARDRUM_X) * 26.5)).toFixed(1)
+        depthMm: this.getCurrentDepthMm()
       });
     }
   }
@@ -457,37 +798,20 @@ class EarMinerEngine {
     if (this.wallBumpCooldown > 0) this.wallBumpCooldown -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
 
-    // Target tool position clamped gently to canal bounds
-    let targetX = Math.max(18, Math.min(this.W - 60, this.pointer.x));
-    let targetY = Math.max(36, Math.min(this.H - 36, this.pointer.y));
-
-    // Prevent tool from penetrating deep beyond the eardrum
-    const drumLimitX = CanalGeometry.eardrumX(targetY) - 10;
-    if (targetX > drumLimitX) {
-      if (this.tool !== 'feather' && targetX > drumLimitX + 6) {
-        this._hurtComfort(10, drumLimitX, targetY, '哎呀！戳到敏感的鼓膜了，满意度大降！');
-      }
-      targetX = drumLimitX;
+    // Clamp tool inside circular lens
+    let targetX = this.pointer.x;
+    let targetY = this.pointer.y;
+    const dxL = targetX - this.CX;
+    const dyL = targetY - this.CY;
+    const dL = Math.hypot(dxL, dyL);
+    if (dL > CanalGeometry.LENS_R - 14) {
+      targetX = this.CX + (dxL / dL) * (CanalGeometry.LENS_R - 14);
+      targetY = this.CY + (dyL / dL) * (CanalGeometry.LENS_R - 14);
     }
 
-    // Check wall bump for rigid tools
-    const topWall = CanalGeometry.topY(targetX);
-    const botWall = CanalGeometry.bottomY(targetX);
-    const wallMargin = this.tool === 'feather' ? 2 : 9;
-    if (targetY < topWall + wallMargin) {
-      if (this.tool !== 'feather' && targetY < topWall - 6 && this.pointer.down) {
-        this._hurtComfort(7, targetX, topWall, '轻点轻点~ 刮到上耳道壁啦');
-      }
-      targetY = topWall + wallMargin;
-    } else if (targetY > botWall - wallMargin) {
-      if (this.tool !== 'feather' && targetY > botWall + 6 && this.pointer.down) {
-        this._hurtComfort(7, targetX, botWall, '轻点轻点~ 刮到下耳道壁啦');
-      }
-      targetY = botWall - wallMargin;
-    }
-
-    // Smoothly follow pointer (heavier feel when tugging adhered wax)
-    const followRate = this.grabbedWax && this.grabbedWax.adhesion > 0.15 ? 9 : 22;
+    // Smooth responsive tool tracking
+    const isTugging = this.grabbedWax && this.grabbedWax.adhesion > 0.12;
+    const followRate = isTugging ? 9.5 : 22;
     const prevX = this.toolPos.x;
     const prevY = this.toolPos.y;
     this.toolPos.x += (targetX - this.toolPos.x) * Math.min(1, dt * followRate);
@@ -500,22 +824,37 @@ class EarMinerEngine {
     const targetJaw = this.tool === 'forceps' && this.pointer.down ? 0.08 : 1.0;
     this.jawOpen += (targetJaw - this.jawOpen) * Math.min(1, dt * 18);
 
-    // Update ear hair sway
-    for (const h of this.hairs) {
-      const dx = this.toolPos.x - h.x;
-      const dy = this.toolPos.y - h.baseY;
-      const d = Math.hypot(dx, dy);
-      if (d < 42) {
-        const push = ((42 - d) / 42) * (this.toolPos.vx * 0.0015);
-        h.vBend += push * 22 * dt;
+    // Sway rim hairs gently as tool passes
+    for (const h of this.rimHairs) {
+      const d = Math.hypot(this.toolPos.x - h.x, this.toolPos.y - h.y);
+      if (d < 40) {
+        h.vBend += ((40 - d) / 40) * (this.toolPos.vx * 0.0012 + this.toolPos.vy * 0.0012) * 20 * dt;
       }
-      // Spring back to 0
-      h.vBend += -h.bend * 28 * dt;
+      h.vBend += -h.bend * 26 * dt;
       h.vBend *= Math.pow(0.08, dt);
-      h.bend = Math.max(-0.9, Math.min(0.9, h.bend + h.vBend));
+      h.bend = Math.max(-0.85, Math.min(0.85, h.bend + h.vBend));
     }
 
-    // Active tool logic (paused on fail/complete)
+    // Sensitive flesh wall / exposed eardrum contact checks (only when actively pressing a rigid tool without carrying wax)
+    if (!this.failed && !this.completed && this.pointer.down && this.tool !== 'feather' && this.tool !== 'drops') {
+      const carryingLoose =
+        (this.grabbedWax && this.grabbedWax.adhesion <= 0.1) ||
+        (this.scoopedWax && this.scoopedWax.adhesion <= 0.1);
+
+      if (!carryingLoose) {
+        const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
+        // Check jabbing outer fleshy ear canal wall ring (when not touching any wax!)
+        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 14);
+        if (!touchingWax && distT > CanalGeometry.CANAL_R + 18 && toolSpeed > 35) {
+          this._hurtComfort(7, this.toolPos.x, this.toolPos.y, '哎呀！戳到粉嫩的敏感耳壁啦，轻一点~');
+        }
+        // Check poking exposed eardrum right in the center!
+        if (!touchingWax && distT < CanalGeometry.EARDRUM_R - 14 && this._isEardrumExposed() && toolSpeed > 25) {
+          this._hurtComfort(10, this.toolPos.x, this.toolPos.y, '危险！戳到暴露出来的鼓膜了，满意度暴跌！');
+        }
+      }
+    }
+
     if (!this.failed && !this.completed) {
       if (this.tool === 'scoop') this._updateScoop(dt, toolSpeed);
       else if (this.tool === 'forceps') this._updateForceps(dt, toolSpeed);
@@ -524,13 +863,11 @@ class EarMinerEngine {
       else if (this.tool === 'feather') this._updateFeather(dt, toolSpeed);
     }
 
-    // Always update flying droplets & fizzing wax
     this._updateDroplets(dt);
     this._updateWaxes(dt);
     this._updateEffects(dt);
 
-    // Update live depth HUD smoothly
-    if (Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) {
+    if (Math.floor(this.time * 10) !== Math.floor((this.time - dt) * 10)) {
       this._emitHud();
     }
   }
@@ -540,88 +877,86 @@ class EarMinerEngine {
       this.scoopedWax = null;
       return;
     }
-
     const tx = this.toolPos.x;
     const ty = this.toolPos.y;
 
-    // If currently cradling a loose wax piece in the scoop, carry it smoothly
+    // Carry already-cradled loose wax smoothly outward toward camera lens exit!
     if (this.scoopedWax && !this.scoopedWax.extracted) {
       const w = this.scoopedWax;
       const dist = Math.hypot(w.x - tx, w.y - ty);
-      if (dist < Math.max(58, w.rx + 36)) {
+      if (dist < Math.max(66, w.rx + 36)) {
         const carry = Math.min(1, dt * 16);
-        w.x += (tx - 5 - w.x) * carry;
-        w.y += (ty - w.y) * carry;
-        w.vx = this.toolPos.vx * 0.3;
-        w.vy = this.toolPos.vy * 0.3;
+        w.x += (tx - w.x) * carry;
+        w.y += (ty - 4 - w.y) * carry;
+        w.vx = this.toolPos.vx * 0.25;
+        w.vy = this.toolPos.vy * 0.25;
+        return;
       } else {
         this.scoopedWax = null;
       }
     }
 
-    // Contact & scraping against all waxes
-    for (const w of this.waxes) {
-      if (w.extracted) continue;
-      if (!this._hitTestWax(tx, ty, w, 13)) continue;
+    // Contact topmost wax piece under scoop
+    const w = this._findTopWaxAt(tx, ty, 15);
+    if (!w) return;
 
-      const moveFactor = Math.min(2.2, 0.35 + toolSpeed / 220);
+    const moveFactor = Math.min(2.4, 0.4 + toolSpeed / 210);
 
-      if (w.adhesion > 0.05) {
-        // Scraping / peeling adhered wax
-        const effectiveRate = w.type === 'hard'
-          ? (0.28 + (1 - w.hardness) * 0.75) * moveFactor
-          : 1.05 * moveFactor;
+    if (w.adhesion > 0.05) {
+      // Pry & crack!
+      const rate =
+        w.type === 'plug'
+          ? (0.24 + (1 - w.hardness) * 0.85) * moveFactor
+          : 1.15 * moveFactor;
 
-        w.adhesion = Math.max(0, w.adhesion - effectiveRate * dt);
-        w.peelProgress = Math.min(1, 1 - w.adhesion / w.maxAdhesion);
-        w.highlightFlash = 0.65;
+      w.adhesion = Math.max(0, w.adhesion - rate * dt);
+      w.crackLevel = Math.min(1, 1 - w.adhesion / w.maxAdhesion);
+      w.highlightFlash = 0.7;
 
-        if (toolSpeed > 25) {
-          this.audio.playScrape(Math.min(1, toolSpeed / 350));
-          if (Math.random() < 0.35) {
-            this._spawnParticles(tx, ty, 2, {
-              color: w.palette.hi,
-              minSpd: 15,
-              maxSpd: 65,
-              biasX: -25,
-              life: 0.45
-            });
-          }
-        }
-
-        // Gentle wiggle while prying
-        w.tugOffsetX = Math.max(-6, Math.min(6, this.toolPos.vx * 0.015));
-        w.tugOffsetY = Math.max(-5, Math.min(5, this.toolPos.vy * 0.015));
-
-        // Detached!
-        if (w.adhesion <= 0.05) {
-          w.adhesion = 0;
-          w.wall = null;
-          w.tugOffsetX = 0;
-          w.tugOffsetY = 0;
-          this.audio.playPeelSnap(w.rx / 35);
-          this._spawnParticles(w.x, w.y, 10, {
-            color: w.palette.hi,
-            minSpd: 25,
-            maxSpd: 90,
-            life: 0.55
-          });
-          if (w.type === 'hard') {
-            this.shake = Math.max(this.shake, 5);
-            this._hint('老矿已经完全撬松！换【精密耳镊】整块夹出来，爽感翻倍！');
-          } else if (!this.scoopedWax) {
-            this.scoopedWax = w;
-          }
-        }
-      } else {
-        // Loose wax: push/scoop smoothly toward exit!
-        if (!this.scoopedWax && w.type !== 'hard') {
-          this.scoopedWax = w;
-        }
-        w.vx += this.toolPos.vx * 0.35 * dt * 10;
-        w.vy += this.toolPos.vy * 0.35 * dt * 10;
-        if (toolSpeed > 30) this.audio.playScrape(0.35);
+      // Shed crunchy flaky crumbs halfway through prying a crusty sheet!
+      if (w.type === 'crust' && w.crackLevel > 0.45 && !w.hasShedCrumbs) {
+        this._shedDryCrumbs(w, 2);
+        this.audio.playCrackCrunch(0.75);
       }
+
+      if (toolSpeed > 22) {
+        this.audio.playScrape(Math.min(1, toolSpeed / 320));
+        if (Math.random() < 0.42) {
+          this._spawnParticles(tx, ty, 2, {
+            color: w.palette.hi,
+            minSpd: 20,
+            maxSpd: 75,
+            life: 0.48
+          });
+        }
+      }
+
+      w.tugOffsetX = Math.max(-7, Math.min(7, this.toolPos.vx * 0.016));
+      w.tugOffsetY = Math.max(-7, Math.min(7, this.toolPos.vy * 0.016));
+
+      if (w.adhesion <= 0.05) {
+        w.adhesion = 0;
+        w.tugOffsetX = 0;
+        w.tugOffsetY = 0;
+        this.audio.playCrackCrunch(w.type === 'plug' ? 1.2 : 0.9);
+        this.audio.playPeelSnap(w.rx / 40);
+        this.shake = Math.max(this.shake, w.type === 'plug' ? 6 : 3);
+        this._spawnParticles(w.x, w.y, 12, {
+          color: w.palette.hi,
+          minSpd: 30,
+          maxSpd: 105,
+          life: 0.55
+        });
+
+        if (w.type === 'plug') {
+          this._hint('老矿结石撬松啦！往圆镜外缘拖出，或换【2 精密耳镊】整块拔出！');
+        }
+        this.scoopedWax = w;
+      }
+    } else {
+      // Loose piece: cradle immediately so dragging outward extracts cleanly!
+      this.scoopedWax = w;
+      if (toolSpeed > 30) this.audio.playScrape(0.3);
     }
   }
 
@@ -632,30 +967,27 @@ class EarMinerEngine {
     const desiredY = this.toolPos.y + this.grabOffset.y;
 
     if (w.adhesion > 0.08) {
-      // Elastic resistance while peeling/pulling adhered wax!
       const dx = desiredX - w.anchorX;
       const dy = desiredY - w.anchorY;
       const pullDist = Math.hypot(dx, dy);
 
-      // Softened/soft/flake pieces peel cleanly under pull
-      const resist = w.type === 'hard' ? 0.45 + w.hardness * 1.45 : 0.35;
-      const maxStretch = w.type === 'hard' ? 28 : 22;
+      const resist = w.type === 'plug' ? 0.42 + w.hardness * 1.45 : 0.34;
+      const maxStretch = w.type === 'plug' ? 30 : 24;
 
-      w.tugOffsetX = Math.max(-maxStretch, Math.min(maxStretch, dx * 0.42));
-      w.tugOffsetY = Math.max(-maxStretch, Math.min(maxStretch, dy * 0.42));
-      w.peelProgress = Math.min(1, 1 - w.adhesion / w.maxAdhesion + pullDist / 120);
+      w.tugOffsetX = Math.max(-maxStretch, Math.min(maxStretch, dx * 0.44));
+      w.tugOffsetY = Math.max(-maxStretch, Math.min(maxStretch, dy * 0.44));
+      w.crackLevel = Math.min(1, 1 - w.adhesion / w.maxAdhesion + pullDist / 120);
 
       if (pullDist > 12) {
         const pullPower = Math.min(2.2, pullDist / 38);
         this.audio.playStretch(Math.min(1, pullDist / 60));
 
-        // If super hard & dry and player yanks way too far -> slips + ouch
-        if (w.type === 'hard' && w.hardness > 0.52 && pullDist > 78) {
+        if (w.type === 'plug' && w.hardness > 0.52 && pullDist > 76) {
           this._hurtComfort(
             9,
             w.x,
             w.y,
-            '生拉硬拽太疼啦！先用【3 软化滴剂】喷泡软化老矿，再轻松拔出！'
+            '硬扯把顾客弄疼啦！先用【3 软化滴剂】喷泡软化，再轻松整块拔出！'
           );
           w.tugOffsetX = 0;
           w.tugOffsetY = 0;
@@ -664,57 +996,59 @@ class EarMinerEngine {
           return;
         }
 
-        // Reduce adhesion steadily as you tug!
-        const loosenRate = (pullPower / resist) * (w.type === 'hard' ? 0.58 : 1.45);
+        const loosenRate = (pullPower / resist) * (w.type === 'plug' ? 0.62 : 1.5);
         w.adhesion = Math.max(0, w.adhesion - loosenRate * dt);
 
-        if (Math.random() < 0.25) {
+        if (w.type === 'crust' && w.crackLevel > 0.5 && !w.hasShedCrumbs) {
+          this._shedDryCrumbs(w, 2);
+          this.audio.playCrackCrunch(0.7);
+        }
+
+        if (Math.random() < 0.28) {
           this._spawnParticles(w.x, w.y, 1, {
             color: w.palette.hi,
-            minSpd: 15,
-            maxSpd: 50,
-            life: 0.4
+            minSpd: 18,
+            maxSpd: 60,
+            life: 0.45
           });
         }
 
-        // DETACH POP!
         if (w.adhesion <= 0.08) {
           w.adhesion = 0;
-          w.wall = null;
           w.x += w.tugOffsetX;
           w.y += w.tugOffsetY;
           w.tugOffsetX = 0;
           w.tugOffsetY = 0;
-          this.audio.playPeelSnap(w.rx / 28);
-          if (w.type === 'hard') {
-            this.shake = Math.max(this.shake, 8);
-            this._hint('松动脱壳啦！稳稳往左侧耳道口拉出整块大金矿！');
+          this.audio.playPeelSnap(w.rx / 30);
+          this.audio.playCrackCrunch(1.1);
+          this.shake = Math.max(this.shake, w.type === 'plug' ? 9 : 4);
+          if (w.type === 'plug') {
+            this._hint('💥 整块脱壳了！把它拖向圆形镜头边缘拔出来！');
           }
-          this._spawnParticles(w.x, w.y, 14, {
+          this._spawnParticles(w.x, w.y, 15, {
             color: w.palette.hi,
             minSpd: 35,
-            maxSpd: 115,
+            maxSpd: 120,
             life: 0.65
           });
         }
       }
     } else {
-      // Completely free! Carry smoothly inside the canal!
-      const follow = 18;
-      w.x += (desiredX - w.x) * Math.min(1, dt * follow);
-      w.y += (desiredY - w.y) * Math.min(1, dt * follow);
-      w.vx = this.toolPos.vx * 0.25;
-      w.vy = this.toolPos.vy * 0.25;
-      w.angle += (this.toolPos.vy * 0.0004 - w.angle * 0.6) * dt;
-      if (toolSpeed > 45 && w.rx > 35) {
-        this.audio.playStretch(0.35);
+      // Completely free! Pull smoothly toward circular lens outer rim to extract!
+      w.x += (desiredX - w.x) * Math.min(1, dt * 18);
+      w.y += (desiredY - w.y) * Math.min(1, dt * 18);
+      w.vx = this.toolPos.vx * 0.22;
+      w.vy = this.toolPos.vy * 0.22;
+      w.angle += (this.toolPos.vx * 0.0005) * dt;
+      if (toolSpeed > 45 && w.rx > 40) {
+        this.audio.playStretch(0.32);
       }
     }
   }
 
   _updateDrops(dt) {
     if (!this.pointer.down) return;
-    if (this.time - this.lastDropEmit > 0.14) {
+    if (this.time - this.lastDropEmit > 0.13) {
       this.lastDropEmit = this.time;
       this._emitDroplet();
     }
@@ -725,47 +1059,38 @@ class EarMinerEngine {
       const d = this.droplets[i];
       d.x += d.vx * dt;
       d.y += d.vy * dt;
-      d.vy += 120 * dt;
       d.life -= dt;
 
-      let hit = false;
-      for (const w of this.waxes) {
-        if (w.extracted) continue;
-        if (this._hitTestWax(d.x, d.y, w, 12)) {
-          hit = true;
-          w.wetness = Math.min(1, w.wetness + 0.24);
-          w.hardness = Math.max(0.12, w.hardness - 0.18);
-          w.adhesion = Math.max(w.type === 'hard' ? 0.22 : 0.08, w.adhesion - 0.11);
-          w.fizzTimer = 2.6;
-          w.highlightFlash = 0.8;
-          this.audio.playDropFizz();
-          this._spawnParticles(d.x, d.y, 6, {
-            color: '#c9f3ff',
-            kind: 'bubble',
-            minSpd: 12,
-            maxSpd: 52,
-            biasY: -18,
-            life: 0.75
-          });
-          if (w.type === 'hard' && w.hardness <= 0.35 && w.wetness > 0.65) {
-            this._hint('起泡软化完成！快用【2 精密耳镊】夹住整块拔出来！');
-          }
-          break;
+      const hitWax = this._findTopWaxAt(d.x, d.y, 16);
+      if (hitWax) {
+        hitWax.wetness = Math.min(1, hitWax.wetness + 0.22);
+        hitWax.hardness = Math.max(0.12, hitWax.hardness - 0.17);
+        hitWax.adhesion = Math.max(hitWax.type === 'plug' ? 0.2 : 0.08, hitWax.adhesion - 0.11);
+        hitWax.fizzTimer = 2.8;
+        hitWax.highlightFlash = 0.85;
+        this.audio.playDropFizz();
+        this._spawnParticles(d.x, d.y, 7, {
+          color: '#e5faff',
+          kind: 'bubble',
+          minSpd: 10,
+          maxSpd: 48,
+          life: 0.8
+        });
+        if (hitWax.type === 'plug' && hitWax.hardness <= 0.35 && hitWax.wetness > 0.65) {
+          this._hint('🫧 起泡软化到位！快用【2 精密耳镊】把大结石整块夹出来！');
         }
+        this.droplets.splice(i, 1);
+        continue;
       }
 
-      const top = CanalGeometry.topY(d.x);
-      const bot = CanalGeometry.bottomY(d.x);
-      if (hit || d.life <= 0 || d.y < top || d.y > bot || d.x > CanalGeometry.EARDRUM_X) {
-        if (!hit && (d.y < top || d.y > bot)) {
-          this._spawnParticles(d.x, Math.max(top, Math.min(bot, d.y)), 3, {
-            color: '#bdefff',
-            kind: 'bubble',
-            minSpd: 8,
-            maxSpd: 32,
-            life: 0.45
-          });
-        }
+      if (d.life <= 0) {
+        this._spawnParticles(d.x, d.y, 3, {
+          color: '#d8f6ff',
+          kind: 'bubble',
+          minSpd: 8,
+          maxSpd: 26,
+          life: 0.45
+        });
         this.droplets.splice(i, 1);
       }
     }
@@ -773,12 +1098,11 @@ class EarMinerEngine {
 
   _updateSuction(dt) {
     if (!this.pointer.down) return;
-    const tx = this.toolPos.x + 6;
+    const tx = this.toolPos.x;
     const ty = this.toolPos.y;
 
-    // Swirling suction air particles
-    if (Math.random() < 0.65) {
-      const a = (Math.random() - 0.5) * 1.4;
+    if (Math.random() < 0.7) {
+      const a = Math.random() * Math.PI * 2;
       const dist = 42 + Math.random() * 58;
       const px = tx + Math.cos(a) * dist;
       const py = ty + Math.sin(a) * dist;
@@ -787,11 +1111,11 @@ class EarMinerEngine {
         y: py,
         vx: (tx - px) * 5.2,
         vy: (ty - py) * 5.2,
-        r: 1.6 + Math.random() * 1.4,
-        color: 'rgba(180, 238, 255, 0.85)',
+        r: 1.5 + Math.random() * 1.4,
+        color: 'rgba(186, 240, 255, 0.85)',
         kind: 'sparkle',
-        life: 0.24,
-        maxLife: 0.24
+        life: 0.22,
+        maxLife: 0.22
       });
     }
 
@@ -801,21 +1125,19 @@ class EarMinerEngine {
       const dy = ty - w.y;
       const dist = Math.hypot(dx, dy);
 
-      if (w.type === 'crumb' && dist < 135) {
-        // Rapid vacuum pull!
-        w.adhesion = Math.max(0, w.adhesion - 2.5 * dt);
-        const pull = (1 - dist / 145) * 540;
+      if (w.type === 'crumb' && dist < 130) {
+        w.adhesion = Math.max(0, w.adhesion - 2.6 * dt);
+        const pull = (1 - dist / 140) * 540;
         w.vx += (dx / Math.max(1, dist)) * pull * dt * 5.5;
         w.vy += (dy / Math.max(1, dist)) * pull * dt * 5.5;
-        if (dist < 22) {
+        if (dist < 24) {
           this._extractWax(w, true);
         }
-      } else if (w.type === 'flake' && w.adhesion <= 0.1 && dist < 95) {
-        // Gently pull loose flakes toward nozzle
-        const pull = (1 - dist / 100) * 180;
+      } else if ((w.type === 'wall_skin' || w.type === 'crust') && w.adhesion <= 0.08 && dist < 85 && w.rx < 45) {
+        const pull = (1 - dist / 90) * 190;
         w.vx += (dx / Math.max(1, dist)) * pull * dt * 2.5;
         w.vy += (dy / Math.max(1, dist)) * pull * dt * 2.5;
-        if (dist < 20 && w.rx < 36) {
+        if (dist < 22) {
           this._extractWax(w, true);
         }
       }
@@ -823,37 +1145,22 @@ class EarMinerEngine {
   }
 
   _updateFeather(dt, toolSpeed) {
-    if (toolSpeed < 20) return;
-    const tx = this.toolPos.x;
-    const ty = this.toolPos.y;
-    const top = CanalGeometry.topY(tx);
-    const bot = CanalGeometry.bottomY(tx);
-    const nearWall = ty - top < 48 || bot - ty < 48 || this.pointer.down;
-
-    if (nearWall) {
-      this.audio.playFeatherBrush(Math.min(1, toolSpeed / 320));
+    if (toolSpeed < 18) return;
+    const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
+    if (distT > 110 || this.pointer.down) {
+      this.audio.playFeatherBrush(Math.min(1, toolSpeed / 300));
       if (this.comfort < 100) {
-        this.comfort = Math.min(100, this.comfort + dt * 14);
+        this.comfort = Math.min(100, this.comfort + dt * 15);
         this._emitHud();
       }
       if (Math.random() < 0.35) {
-        this._spawnParticles(tx + 8, ty, 1, {
-          color: '#ffe8b6',
+        this._spawnParticles(this.toolPos.x, this.toolPos.y, 1, {
+          color: '#ffe9b8',
           kind: 'sparkle',
           minSpd: 6,
           maxSpd: 26,
-          life: 0.75
+          life: 0.72
         });
-      }
-    }
-
-    // Gently dust loose crumbs leftward
-    for (const w of this.waxes) {
-      if (w.extracted || w.type !== 'crumb') continue;
-      const dist = Math.hypot(tx - w.x, ty - w.y);
-      if (dist < 38) {
-        w.vx += this.toolPos.vx * 0.22 * dt * 8;
-        w.vy += this.toolPos.vy * 0.22 * dt * 8;
       }
     }
   }
@@ -861,32 +1168,28 @@ class EarMinerEngine {
   _updateWaxes(dt) {
     for (const w of this.waxes) {
       if (w.extracted) continue;
-
       if (w.highlightFlash > 0) w.highlightFlash = Math.max(0, w.highlightFlash - dt * 2.5);
 
-      // Active fizzing bubbles on softened wax
       if (w.fizzTimer > 0) {
         w.fizzTimer = Math.max(0, w.fizzTimer - dt);
-        if (Math.random() < 0.22) {
+        if (Math.random() < 0.25) {
           this._spawnParticles(
-            w.x + (Math.random() - 0.5) * w.rx * 1.2,
+            w.x + (Math.random() - 0.5) * w.rx * 1.1,
             w.y + (Math.random() - 0.5) * w.ry * 1.1,
             1,
             {
-              color: '#d8f6ff',
+              color: '#e2f9ff',
               kind: 'bubble',
-              minSpd: 6,
-              maxSpd: 24,
-              biasY: -16,
-              life: 0.7
+              minSpd: 5,
+              maxSpd: 22,
+              life: 0.72
             }
           );
         }
       }
 
       if (w.adhesion <= 0.05) {
-        // Free-moving soft physics inside ear canal
-        if (this.grabbedWax !== w) {
+        if (this.grabbedWax !== w && this.scoopedWax !== w) {
           w.x += w.vx * dt;
           w.y += w.vy * dt;
           w.vx *= Math.pow(0.03, dt);
@@ -895,31 +1198,12 @@ class EarMinerEngine {
           w.vAngle *= Math.pow(0.05, dt);
         }
 
-        // Constrain softly within canal walls (unless exiting left!)
-        if (w.x > CanalGeometry.EXIT_X) {
-          const padY = Math.min(w.ry * 0.65, 34);
-          const minY = CanalGeometry.topY(w.x) + padY;
-          const maxY = CanalGeometry.bottomY(w.x) - padY;
-          if (w.y < minY) {
-            w.y = minY;
-            w.vy = Math.abs(w.vy) * 0.2;
-          } else if (w.y > maxY) {
-            w.y = maxY;
-            w.vy = -Math.abs(w.vy) * 0.2;
-          }
-          const maxX = CanalGeometry.eardrumX(w.y) - w.rx * 0.55;
-          if (w.x > maxX) {
-            w.x = maxX;
-            w.vx = -Math.abs(w.vx) * 0.2;
-          }
-        }
-
-        // Check extraction past left ear entrance!
-        if (w.x < CanalGeometry.EXIT_X) {
+        // Pull loose wax past the circular rim threshold -> EXTRACTED!
+        const distFromCenter = CanalGeometry.distFromTunnel(w.x, w.y);
+        if (distFromCenter > CanalGeometry.EXTRACT_R) {
           this._extractWax(w, false);
         }
       } else {
-        // Gently spring tug offset back when not grabbed
         if (this.grabbedWax !== w && !this.pointer.down) {
           w.tugOffsetX *= Math.pow(0.01, dt);
           w.tugOffsetY *= Math.pow(0.01, dt);
@@ -956,427 +1240,215 @@ class EarMinerEngine {
   // ===================== RENDERING =====================
   render() {
     const ctx = this.ctx;
-    ctx.save();
+    ctx.clearRect(0, 0, this.S, this.S);
 
-    // Subtle extraction camera micro-shake
+    ctx.save();
     if (this.shake > 0.1) {
-      const sx = (Math.random() - 0.5) * this.shake;
-      const sy = (Math.random() - 0.5) * this.shake;
-      ctx.translate(sx, sy);
+      ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     }
 
-    this._drawEarBackdropAndOuterShape(ctx);
-    this._drawCanalInteriorClipped(ctx);
-    this._drawEarForegroundDetails(ctx);
-    this._drawEarHairs(ctx);
-    this._drawExitZone(ctx);
+    // Clip everything inside the sleek circular endoscope lens!
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(this.CX, this.CY, CanalGeometry.LENS_R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // 1. Deep tunnel wall texture + subtle organic breathing
+    const breathScale = 1 + Math.sin(this.time * 1.5) * 0.005;
+    ctx.save();
+    ctx.translate(this.TCX, this.TCY);
+    ctx.scale(breathScale, breathScale);
+    ctx.translate(-this.TCX, -this.TCY);
+    ctx.drawImage(this.bgCanvas, 0, 0);
+    ctx.restore();
+
+    // 2. Pearlescent gleaming eardrum deep at the center of the tunnel
+    this._drawCenterEardrum(ctx);
+
+    // 3. Rim hairs lining the 360° canal collar
+    this._drawRimHairs(ctx);
+
+    // 4. Multi-layered realistic craggy earwax pieces (Layer 0 deep -> Layer 1 mid -> Layer 2 foreground)
     this._drawWaxes(ctx);
-    this._drawDroplets(ctx);
-    this._drawParticles(ctx);
-    this._drawTool(ctx);
-    this._drawEndoscopeLighting(ctx);
-    this._drawFloatingTexts(ctx);
 
-    ctx.restore();
-  }
+    // 5. Lush out-of-focus foreground fleshy ear skin overhang framing the tunnel (drawn gently around edge)
+    ctx.drawImage(this.fgFleshCanvas, 0, 0);
 
-  // Build path for the recessed ear canal cavity carved inside the outer ear
-  _traceCanalCavityPath(ctx, breath) {
-    ctx.beginPath();
-    // Rounded concha opening on left (x ~ 96) flowing into upper canal wall
-    const startX = 102;
-    const startTop = CanalGeometry.topY(startX) + breath * 0.4;
-    const startBot = CanalGeometry.bottomY(startX) - breath * 0.4;
-    const midY = (startTop + startBot) * 0.5;
-
-    ctx.moveTo(startX, startTop);
-    for (let x = startX + 16; x <= 846; x += 16) {
-      ctx.lineTo(x, CanalGeometry.topY(x) + breath * Math.sin(x * 0.008));
-    }
-    // Rounded tympanic pocket around eardrum on right
-    const drumCy = CanalGeometry.centerY(CanalGeometry.EARDRUM_X);
-    ctx.quadraticCurveTo(898, drumCy - 52, 892, drumCy);
-    ctx.quadraticCurveTo(898, drumCy + 54, 846, CanalGeometry.bottomY(846));
-
-    for (let x = 830; x >= startX; x -= 16) {
-      ctx.lineTo(x, CanalGeometry.bottomY(x) - breath * Math.sin(x * 0.008));
-    }
-    // Curved ear concha entrance on left
-    ctx.bezierCurveTo(64, startBot - 22, 64, startTop + 22, startX, startTop);
-    ctx.closePath();
-  }
-
-  // Draw warm studio backdrop + unmistakable sculpted human Ear silhouette (pinna + cutaway canal housing)
-  _drawEarBackdropAndOuterShape(ctx) {
-    const breath = Math.sin(this.time * 1.6) * 1.8;
-
-    // 1. Warm cozy studio backdrop so the ear silhouette stands out crisply
-    const bgGrad = ctx.createRadialGradient(this.W * 0.48, this.H * 0.5, 60, this.W * 0.5, this.H * 0.5, 580);
-    bgGrad.addColorStop(0, '#30211c');
-    bgGrad.addColorStop(0.6, '#1c1310');
-    bgGrad.addColorStop(1, '#0e0908');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, this.W, this.H);
-
-    // Subtle soft ambient glow halo behind the ear
-    const halo = ctx.createRadialGradient(460, 292, 90, 460, 292, 460);
-    halo.addColorStop(0, 'rgba(255, 198, 152, 0.14)');
-    halo.addColorStop(1, 'rgba(255, 198, 152, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, this.W, this.H);
-
-    // 2. Sculpted Human Ear Outer Silhouette (Pinna on left + Anatomical Cutaway Ear Housing to right)
-    const traceOuterEarPath = () => {
-      ctx.beginPath();
-      // Start at upper ear root / temple transition (x=242, y=108)
-      ctx.moveTo(242, 108);
-      // Grand upper Helix arch of the outer ear (耳轮顶部大弧)
-      ctx.bezierCurveTo(212, 34, 128, 18, 74, 62);
-      // Outer left ear curve sweeping down (左外耳廓)
-      ctx.bezierCurveTo(22, 106, 16, 206, 28, 296);
-      ctx.bezierCurveTo(38, 372, 36, 444, 66, 496);
-      // Soft plump rounded Earlobe (耳垂)
-      ctx.bezierCurveTo(96, 548, 170, 560, 212, 514);
-      // Lower attachment curving smoothly into cutaway lower ear wall
-      ctx.bezierCurveTo(228, 496, 240, 480, 256, CanalGeometry.bottomY(256) + 52);
-
-      // Lower anatomical ear skin contour running rightward
-      for (let x = 272; x <= 838; x += 24) {
-        ctx.lineTo(x, CanalGeometry.bottomY(x) + 52 - breath * 0.5 * Math.sin(x * 0.008));
-      }
-      // Rounded inner-ear housing wrapping behind the eardrum
-      const drumCy = CanalGeometry.centerY(CanalGeometry.EARDRUM_X);
-      ctx.bezierCurveTo(926, drumCy + 112, 940, drumCy + 50, 938, drumCy);
-      ctx.bezierCurveTo(940, drumCy - 50, 926, drumCy - 112, 838, CanalGeometry.topY(838) - 52);
-
-      // Upper anatomical ear skin contour returning leftward to upper ear root
-      for (let x = 822; x >= 256; x -= 24) {
-        ctx.lineTo(x, CanalGeometry.topY(x) - 52 + breath * 0.5 * Math.sin(x * 0.008));
-      }
-      ctx.closePath();
-    };
-
-    // Soft drop shadow beneath the entire ear shape
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 32;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 14;
-    traceOuterEarPath();
-    ctx.fillStyle = '#d99878';
-    ctx.fill();
-    ctx.restore();
-
-    // Rich warm lifelike peach-skin fill on the ear silhouette
-    ctx.save();
-    traceOuterEarPath();
-    const earGrad = ctx.createLinearGradient(24, 30, 880, 540);
-    earGrad.addColorStop(0, '#f7ccb0');
-    earGrad.addColorStop(0.22, '#ebb08e');
-    earGrad.addColorStop(0.55, '#dc9877');
-    earGrad.addColorStop(0.85, '#c77f63');
-    earGrad.addColorStop(1, '#a9624c');
-    ctx.fillStyle = earGrad;
-    ctx.fill();
-
-    // Clip to outer ear shape for sculptural anatomical folds (Helix, Antihelix, Earlobe, Skin texture)
-    ctx.clip();
-
-    // Outer Helix rim curl highlight (耳轮高光卷边)
-    ctx.beginPath();
-    ctx.moveTo(222, 102);
-    ctx.bezierCurveTo(192, 46, 128, 34, 82, 74);
-    ctx.bezierCurveTo(38, 114, 34, 206, 44, 294);
-    ctx.bezierCurveTo(52, 368, 52, 434, 78, 484);
-    ctx.bezierCurveTo(104, 530, 166, 538, 202, 498);
-    ctx.strokeStyle = 'rgba(255, 234, 214, 0.55)';
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Scapha recessed shadow groove just inside Helix (耳舟阴影沟)
-    ctx.beginPath();
-    ctx.moveTo(205, 118);
-    ctx.bezierCurveTo(180, 68, 128, 58, 92, 92);
-    ctx.bezierCurveTo(56, 128, 52, 212, 60, 296);
-    ctx.bezierCurveTo(66, 362, 70, 424, 96, 466);
-    ctx.strokeStyle = 'rgba(150, 74, 52, 0.34)';
-    ctx.lineWidth = 16;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Raised Antihelix Y-ridge (对耳轮凸脊)
-    ctx.beginPath();
-    ctx.moveTo(192, 134);
-    ctx.bezierCurveTo(160, 92, 114, 96, 92, 138);
-    ctx.bezierCurveTo(72, 180, 68, 256, 76, 326);
-    ctx.bezierCurveTo(84, 384, 106, 436, 146, 456);
-    ctx.strokeStyle = 'rgba(255, 224, 200, 0.48)';
-    ctx.lineWidth = 13;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Plump rosy glow on the Earlobe (耳垂柔和红润)
-    const lobeGlow = ctx.createRadialGradient(132, 488, 8, 132, 488, 66);
-    lobeGlow.addColorStop(0, 'rgba(246, 152, 132, 0.35)');
-    lobeGlow.addColorStop(1, 'rgba(246, 152, 132, 0)');
-    ctx.fillStyle = lobeGlow;
-    ctx.beginPath();
-    ctx.arc(132, 488, 66, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle cutaway dermis / tissue rim highlight along the canal housing
-    for (const s of this.skinMottles) {
-      ctx.beginPath();
-      ctx.ellipse(s.x, s.y, s.rx, s.ry, 0, 0, Math.PI * 2);
-      ctx.fillStyle = s.warm
-        ? `rgba(255, 216, 190, ${s.alpha})`
-        : `rgba(128, 52, 40, ${s.alpha})`;
-      ctx.fill();
-    }
-
-    // Subtle ear contour edge stroke
-    traceOuterEarPath();
-    ctx.strokeStyle = 'rgba(255, 226, 202, 0.42)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Draw the recessed ear canal cavity + depth rings + eardrum clipped cleanly inside the ear
-  _drawCanalInteriorClipped(ctx) {
-    const breath = Math.sin(this.time * 1.6) * 2.0;
-
-    ctx.save();
-    this._traceCanalCavityPath(ctx, breath);
-    ctx.clip();
-
-    // Deep organic ear canal lumen gradient (warm rose-peach to deeper amber-rose near eardrum)
-    const grad = ctx.createLinearGradient(80, 0, 900, 0);
-    grad.addColorStop(0, '#b56c59');
-    grad.addColorStop(0.18, '#cf836f');
-    grad.addColorStop(0.55, '#c27360');
-    grad.addColorStop(0.84, '#9f5244');
-    grad.addColorStop(1, '#71342d');
-    ctx.fillStyle = grad;
-    ctx.fillRect(60, 0, this.W, this.H);
-
-    // 3D cylindrical vertical shading inside the canal (darker near top/bottom walls, brighter center)
-    for (let x = 100; x <= 860; x += 24) {
-      const top = CanalGeometry.topY(x);
-      const bot = CanalGeometry.bottomY(x);
-      const vGrad = ctx.createLinearGradient(0, top, 0, bot);
-      vGrad.addColorStop(0, 'rgba(92, 34, 26, 0.42)');
-      vGrad.addColorStop(0.22, 'rgba(255, 208, 186, 0.08)');
-      vGrad.addColorStop(0.5, 'rgba(255, 216, 194, 0.14)');
-      vGrad.addColorStop(0.78, 'rgba(255, 208, 186, 0.06)');
-      vGrad.addColorStop(1, 'rgba(86, 30, 24, 0.45)');
-      ctx.fillStyle = vGrad;
-      ctx.fillRect(x - 13, top - 8, 26, bot - top + 16);
-    }
-
-    // Subtle curved depth rings inside the canal lumen for 3D tunnel perspective
-    for (let x = 165; x <= 800; x += 72) {
-      const cy = CanalGeometry.centerY(x);
-      const hh = CanalGeometry.halfHeight(x);
-      ctx.beginPath();
-      ctx.ellipse(x, cy, 18, hh + 6, 0, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.strokeStyle = 'rgba(105, 42, 32, 0.17)';
-      ctx.lineWidth = 4;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.ellipse(x + 4, cy, 18, hh + 4, 0, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.strokeStyle = 'rgba(255, 218, 192, 0.1)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    // Draw pearlescent Eardrum inside the canal recess
-    this._drawEardrum(ctx);
-
-    // Sensitive bump blush ripples inside the canal walls
+    // 6. Wall blush ripples if poked too hard
     for (const b of this.wallBlushes) {
-      const g = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, b.r);
-      g.addColorStop(0, `rgba(255, 72, 82, ${b.alpha})`);
-      g.addColorStop(1, 'rgba(255, 72, 82, 0)');
+      const g = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, b.r);
+      g.addColorStop(0, `rgba(255, 58, 68, ${b.alpha})`);
+      g.addColorStop(1, 'rgba(255, 58, 68, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.restore();
-  }
+    // 7. Re-draw any piece currently being pulled OUTWARD over the foreground skin (so it zooms toward camera!)
+    this._drawExitingWaxesOnTop(ctx);
 
-  // Crisp inner bevel rim around the ear canal opening + subtle Tragus / Antitragus sculptural accents
-  _drawEarForegroundDetails(ctx) {
-    const breath = Math.sin(this.time * 1.6) * 2.0;
+    // 8. Softening droplets & ASMR particles
+    this._drawDroplets(ctx);
+    this._drawParticles(ctx);
 
-    ctx.save();
-    // Soft recessed shadow rim right along the ear canal border
-    this._traceCanalCavityPath(ctx, breath);
-    ctx.strokeStyle = 'rgba(118, 48, 36, 0.52)';
+    // 9. Realistic curved glossy dark-chrome tool entering from bottom of the lens!
+    this._drawTool(ctx);
+
+    // 10. Dynamic LED endoscope ring light & subtle lens bloom
+    this._drawEndoscopeLighting(ctx);
+
+    // 11. Subtle extraction ring indicator when carrying a loose chunk
+    if (
+      (this.grabbedWax && this.grabbedWax.adhesion <= 0.1) ||
+      (this.scoopedWax && this.scoopedWax.adhesion <= 0.1)
+    ) {
+      const pulse = 0.35 + 0.25 * Math.sin(this.time * 6);
+      ctx.save();
+      ctx.setLineDash([10, 10]);
+      ctx.beginPath();
+      ctx.arc(this.TCX, this.TCY, CanalGeometry.EXTRACT_R, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 224, 130, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 12. Floating +mg text
+    this._drawFloatingTexts(ctx);
+
+    ctx.restore(); // end lens clip
+
+    // Sleek glowing white-gold circular endoscope bezel ring (just like the livestream lens!)
+    ctx.beginPath();
+    ctx.arc(this.CX, this.CY, CanalGeometry.LENS_R, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 248, 238, 0.92)';
     ctx.lineWidth = 5;
     ctx.stroke();
 
-    // Glossy inner skin edge highlight
-    this._traceCanalCavityPath(ctx, breath);
-    ctx.strokeStyle = 'rgba(255, 224, 200, 0.38)';
+    ctx.beginPath();
+    ctx.arc(this.CX, this.CY, CanalGeometry.LENS_R + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 214, 128, 0.35)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Subtle Tragus (耳屏) & Antitragus (对耳屏) soft contour near the ear entrance
-    ctx.beginPath();
-    ctx.moveTo(106, 174);
-    ctx.quadraticCurveTo(132, 160, 152, 172);
-    ctx.strokeStyle = 'rgba(255, 228, 204, 0.45)';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(104, 412);
-    ctx.quadraticCurveTo(134, 428, 162, 412);
-    ctx.strokeStyle = 'rgba(255, 228, 204, 0.45)';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
     ctx.restore();
   }
 
-  _drawEardrum(ctx) {
-    const cx = CanalGeometry.EARDRUM_X + 18;
-    const cy = CanalGeometry.centerY(CanalGeometry.EARDRUM_X);
-    const pulse = Math.sin(this.time * 2.1) * 1.4;
+  _drawCenterEardrum(ctx) {
+    const cx = this.TCX;
+    const cy = this.TCY;
+    const r = CanalGeometry.EARDRUM_R;
+    const pulse = Math.sin(this.time * 2.0) * 1.2;
 
     ctx.save();
-    // Pearlescent translucent tympanic membrane
-    const drumGrad = ctx.createRadialGradient(cx - 18, cy - 12, 10, cx, cy, 118);
-    drumGrad.addColorStop(0, '#fce9e2');
-    drumGrad.addColorStop(0.35, '#ecc2b9');
-    drumGrad.addColorStop(0.72, '#cc8e85');
-    drumGrad.addColorStop(1, '#995750');
+    // Translucent pearlescent pink-ivory tympanic membrane
+    const grad = ctx.createRadialGradient(cx - 12, cy - 10, 6, cx, cy, r + 6);
+    grad.addColorStop(0, '#fae6df');
+    grad.addColorStop(0.42, '#e4b2a9');
+    grad.addColorStop(0.78, '#b8726c');
+    grad.addColorStop(1, '#7c3c3a');
 
     ctx.beginPath();
-    ctx.ellipse(cx + pulse * 0.4, cy, 52, 96, -0.12, 0, Math.PI * 2);
-    ctx.fillStyle = drumGrad;
+    ctx.ellipse(cx, cy, r + pulse * 0.5, r * 0.9 + pulse * 0.5, -0.18, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
     ctx.fill();
 
-    // Subtle malleus (hammer bone) ridge
+    // Subtle malleus handle ridge
     ctx.beginPath();
-    ctx.moveTo(cx - 4, cy - 64);
-    ctx.quadraticCurveTo(cx - 10, cy - 20, cx - 2, cy + 4);
-    ctx.strokeStyle = 'rgba(255, 240, 232, 0.55)';
-    ctx.lineWidth = 4.5;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Classic ENT "Cone of Light" (光锥) — shines brighter when canal is clean!
-    const cleanFactor = 0.45 + (this.getCleanPercent() / 100) * 0.55;
-    const coneGrad = ctx.createLinearGradient(cx - 4, cy + 2, cx - 34, cy + 54);
-    coneGrad.addColorStop(0, `rgba(255, 255, 248, ${0.65 * cleanFactor})`);
-    coneGrad.addColorStop(1, 'rgba(255, 245, 230, 0)');
-    ctx.beginPath();
-    ctx.moveTo(cx - 2, cy + 2);
-    ctx.lineTo(cx - 34, cy + 48);
-    ctx.lineTo(cx - 14, cy + 58);
-    ctx.closePath();
-    ctx.fillStyle = coneGrad;
-    ctx.fill();
-
-    // Rim shadow around eardrum annulus
-    ctx.beginPath();
-    ctx.ellipse(cx + pulse * 0.4, cy, 52, 96, -0.12, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(128, 52, 46, 0.45)';
+    ctx.moveTo(cx - 14, cy - 48);
+    ctx.quadraticCurveTo(cx - 8, cy - 18, cx, cy + 4);
+    ctx.strokeStyle = 'rgba(255, 242, 236, 0.55)';
     ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
     ctx.stroke();
+
+    // Classic ENT triangular "Cone of Light" (glimmers brighter as wax is removed!)
+    const cleanFactor = 0.4 + (this.getCleanPercent() / 100) * 0.6;
+    const cone = ctx.createLinearGradient(cx, cy + 4, cx + 42, cy + 44);
+    cone.addColorStop(0, `rgba(255, 255, 250, ${0.72 * cleanFactor})`);
+    cone.addColorStop(1, 'rgba(255, 245, 232, 0)');
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 4);
+    ctx.lineTo(cx + 46, cy + 32);
+    ctx.lineTo(cx + 24, cy + 52);
+    ctx.closePath();
+    ctx.fillStyle = cone;
+    ctx.fill();
+
     ctx.restore();
   }
 
-  _drawEarHairs(ctx) {
+  _drawRimHairs(ctx) {
     ctx.save();
     ctx.lineCap = 'round';
-    for (const h of this.hairs) {
-      const ang = h.baseAngle + h.bend + Math.sin(this.time * 1.4 + h.x) * 0.03;
-      const midX = h.x + Math.cos(ang) * h.len * 0.55;
-      const midY = h.baseY + Math.sin(ang) * h.len * 0.55;
-      const tipX = h.x + Math.cos(ang + 0.18) * h.len;
-      const tipY = h.baseY + Math.sin(ang + 0.18) * h.len;
+    for (const h of this.rimHairs) {
+      const ang = h.baseAngle + h.bend + Math.sin(this.time * 1.5 + h.x) * 0.025;
+      const mx = h.x + Math.cos(ang) * h.len * 0.55;
+      const my = h.y + Math.sin(ang) * h.len * 0.55;
+      const tx = h.x + Math.cos(ang + 0.16) * h.len;
+      const ty = h.y + Math.sin(ang + 0.16) * h.len;
 
       ctx.beginPath();
-      ctx.moveTo(h.x, h.baseY);
-      ctx.quadraticCurveTo(midX, midY, tipX, tipY);
-      ctx.strokeStyle = 'rgba(72, 42, 30, 0.34)';
-      ctx.lineWidth = 1.1;
+      ctx.moveTo(h.x, h.y);
+      ctx.quadraticCurveTo(mx, my, tx, ty);
+      ctx.strokeStyle = h.shiny ? 'rgba(255, 244, 224, 0.48)' : 'rgba(92, 54, 38, 0.38)';
+      ctx.lineWidth = h.thick;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  _drawExitZone(ctx) {
-    // Soft golden extraction glow neatly framed at the ear canal entrance
-    const cy = CanalGeometry.centerY(CanalGeometry.EXIT_X);
-    const g = ctx.createRadialGradient(CanalGeometry.EXIT_X + 4, cy, 10, CanalGeometry.EXIT_X + 4, cy, 115);
-    g.addColorStop(0, 'rgba(255, 218, 120, 0.24)');
-    g.addColorStop(0.6, 'rgba(255, 214, 110, 0.07)');
-    g.addColorStop(1, 'rgba(255, 214, 110, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(CanalGeometry.EXIT_X + 6, cy, 42, 118, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Soft dashed extraction threshold arc right at the ear opening
-    ctx.save();
-    ctx.setLineDash([6, 8]);
-    ctx.beginPath();
-    ctx.moveTo(CanalGeometry.EXIT_X + 10, CanalGeometry.topY(CanalGeometry.EXIT_X + 10) + 12);
-    ctx.quadraticCurveTo(
-      CanalGeometry.EXIT_X - 12,
-      cy,
-      CanalGeometry.EXIT_X + 10,
-      CanalGeometry.bottomY(CanalGeometry.EXIT_X + 10) - 12
-    );
-    ctx.strokeStyle = 'rgba(255, 224, 140, 0.38)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    ctx.restore();
-  }
-
   _drawWaxes(ctx) {
-    // Render order: flakes -> hard plugs -> soft lumps -> crumbs on top
-    const order = { flake: 1, hard: 2, soft: 3, crumb: 4 };
-    const sorted = this.waxes
-      .filter((w) => !w.extracted)
-      .sort((a, b) => {
-        if (a === this.grabbedWax) return 1;
-        if (b === this.grabbedWax) return -1;
-        return order[a.type] - order[b.type];
-      });
+    const active = this.waxes
+      .filter((w) => !w.extracted && w !== this.grabbedWax && w !== this.scoopedWax)
+      .sort((a, b) => a.layer - b.layer);
 
-    for (const w of sorted) {
+    for (const w of active) {
       this._drawSingleWax(ctx, w);
     }
   }
 
+  _drawExitingWaxesOnTop(ctx) {
+    if (this.scoopedWax && !this.scoopedWax.extracted) {
+      this._drawSingleWax(ctx, this.scoopedWax);
+    }
+    if (this.grabbedWax && !this.grabbedWax.extracted && this.grabbedWax !== this.scoopedWax) {
+      this._drawSingleWax(ctx, this.grabbedWax);
+    }
+  }
+
   _drawSingleWax(ctx, w) {
+    if (!w.sprite) this._bakeWaxSprite(w);
+
     const cx = w.x + w.tugOffsetX;
     const cy = w.y + w.tugOffsetY;
 
-    // Draw stretchy waxy adhesion strands when being tugged off wall!
+    // 3D depth zoom effect: when pulled outward toward the circular lens edge, wax grows BIGGER toward camera!
+    const distT = CanalGeometry.distFromTunnel(cx, cy);
+    let depthScale = 1.0;
+    if (w.adhesion <= 0.08 && distT > 130) {
+      depthScale = 1.0 + Math.min(0.45, ((distT - 130) / 110) * 0.45);
+    } else if (w.crackLevel > 0.1) {
+      // Slight lift toward camera while prying!
+      depthScale = 1.0 + w.crackLevel * 0.08;
+    }
+
+    // Draw stretchy sticky adhesion strands when tugging off the canal wall!
     if (w.adhesion > 0.08 && (Math.abs(w.tugOffsetX) > 2 || Math.abs(w.tugOffsetY) > 2)) {
       ctx.save();
-      const strands = w.type === 'hard' ? 5 : 3;
+      const strands = w.type === 'plug' ? 6 : 3;
       for (let i = 0; i < strands; i++) {
-        const spread = (i - (strands - 1) / 2) * (w.rx * 0.35);
-        const ax = w.anchorX + spread * 0.6;
-        const ay = w.anchorY + (w.wall === 'top' ? -w.ry * 0.4 : w.wall === 'bottom' ? w.ry * 0.4 : spread * 0.4);
+        const a = (i / strands) * Math.PI * 2;
+        const ax = w.anchorX + Math.cos(a) * w.rx * 0.45;
+        const ay = w.anchorY + Math.sin(a) * w.ry * 0.45;
+        const bx = cx + Math.cos(a) * w.rx * 0.35;
+        const by = cy + Math.sin(a) * w.ry * 0.35;
         ctx.beginPath();
         ctx.moveTo(ax, ay);
-        ctx.quadraticCurveTo((ax + cx) * 0.5, (ay + cy) * 0.5, cx + spread * 0.4, cy);
-        ctx.strokeStyle = 'rgba(235, 185, 92, 0.55)';
-        ctx.lineWidth = Math.max(1.2, 4.2 * w.adhesion);
+        ctx.quadraticCurveTo((ax + bx) * 0.5, (ay + by) * 0.5, bx, by);
+        ctx.strokeStyle = 'rgba(232, 198, 114, 0.58)';
+        ctx.lineWidth = Math.max(1.2, 4.0 * w.adhesion);
         ctx.stroke();
       }
       ctx.restore();
@@ -1385,79 +1457,35 @@ class EarMinerEngine {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(w.angle);
+    ctx.scale(depthScale, depthScale);
 
-    // Subtle lift tilt when flake is peeling
-    if (w.type === 'flake' && w.peelProgress > 0.05 && w.wall) {
-      const dir = w.wall === 'top' ? 1 : -1;
-      ctx.translate(0, dir * w.peelProgress * 6);
-      ctx.rotate(-dir * w.peelProgress * 0.14);
-    }
-
-    // Soft ambient shadow beneath wax piece
+    // Deep hollow ambient-occlusion shadow behind the wax chunk (crucial for 3D craggy depth!)
     ctx.save();
-    ctx.translate(4, 6);
-    this._traceOrganicPoly(ctx, w.points);
-    ctx.fillStyle = 'rgba(42, 16, 8, 0.34)';
-    ctx.fill();
+    ctx.shadowColor = 'rgba(26, 8, 4, 0.72)';
+    ctx.shadowBlur = w.adhesion <= 0.08 ? 22 : 12;
+    ctx.shadowOffsetX = 4;
+    ctx.shadowOffsetY = 7;
+    ctx.drawImage(w.sprite, -w.spriteOx, -w.spriteOy);
     ctx.restore();
 
-    // Main wax body fill with organic 3D shading gradient
-    this._traceOrganicPoly(ctx, w.points);
-    const bodyGrad = ctx.createRadialGradient(
-      -w.rx * 0.28,
-      -w.ry * 0.32,
-      Math.max(2, w.rx * 0.1),
-      0,
-      0,
-      Math.max(w.rx, w.ry) * 1.15
-    );
-    bodyGrad.addColorStop(0, w.palette.hi);
-    bodyGrad.addColorStop(0.55, w.palette.base);
-    bodyGrad.addColorStop(1, w.palette.shade);
-    ctx.fillStyle = bodyGrad;
-    ctx.fill();
-
-    // Clip inside shape for organic surface texture & wetness sheen
-    ctx.save();
-    ctx.clip();
-
-    // Internal waxy speckles / ridges
-    for (const d of w.textureDots) {
+    // Wet/softened glistening sheen & micro-foam overlay from softening drops
+    if (w.wetness > 0.06) {
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-      ctx.fillStyle = d.dark ? 'rgba(65, 28, 6, 0.22)' : 'rgba(255, 240, 195, 0.22)';
+      ctx.ellipse(0, 0, w.rx * 0.85, w.ry * 0.85, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(205, 248, 255, ${w.wetness * 0.24})`;
       ctx.fill();
+      ctx.restore();
     }
 
-    // Wet/softened glistening aqua-gold coating from softening drops
-    if (w.wetness > 0.05) {
-      ctx.fillStyle = `rgba(182, 242, 255, ${w.wetness * 0.24})`;
-      ctx.fillRect(-w.rx * 1.4, -w.ry * 1.4, w.rx * 2.8, w.ry * 2.8);
-    }
-
-    // Specular glossy highlight (stronger when wet or soft)
-    const specAlpha = w.type === 'hard' ? 0.18 + w.wetness * 0.35 : 0.35 + w.wetness * 0.25;
-    ctx.beginPath();
-    ctx.ellipse(-w.rx * 0.28, -w.ry * 0.32, w.rx * 0.38, w.ry * 0.24, -0.35, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 250, 232, ${specAlpha})`;
-    ctx.fill();
-
-    ctx.restore();
-
-    // Crisp rim outline
-    this._traceOrganicPoly(ctx, w.points);
-    ctx.strokeStyle =
-      w.highlightFlash > 0.1
-        ? `rgba(255, 244, 185, ${0.4 + w.highlightFlash * 0.5})`
-        : w.palette.rim;
-    ctx.lineWidth = w.type === 'crumb' ? 1.0 : 1.7;
-    ctx.stroke();
-
-    // Helpful subtle shimmer ring on a softened big plug ready for forceps!
-    if (w.type === 'hard' && w.hardness <= 0.4 && w.adhesion > 0.05) {
+    // Subtle shimmer contour when a giant plug is softened and ready for extraction!
+    if (w.type === 'plug' && w.hardness <= 0.4 && w.adhesion > 0.05) {
       const pulse = 0.45 + 0.35 * Math.sin(this.time * 5);
-      this._traceOrganicPoly(ctx, w.points);
-      ctx.strokeStyle = `rgba(166, 240, 255, ${pulse})`;
+      ctx.beginPath();
+      ctx.moveTo(w.points[0].x, w.points[0].y);
+      for (let i = 1; i < w.points.length; i++) ctx.lineTo(w.points[i].x, w.points[i].y);
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(170, 242, 255, ${pulse})`;
       ctx.lineWidth = 2.6;
       ctx.stroke();
     }
@@ -1465,30 +1493,13 @@ class EarMinerEngine {
     ctx.restore();
   }
 
-  _traceOrganicPoly(ctx, pts) {
-    if (!pts || pts.length < 3) return;
-    ctx.beginPath();
-    const len = pts.length;
-    const firstMidX = (pts[len - 1].x + pts[0].x) * 0.5;
-    const firstMidY = (pts[len - 1].y + pts[0].y) * 0.5;
-    ctx.moveTo(firstMidX, firstMidY);
-    for (let i = 0; i < len; i++) {
-      const p = pts[i];
-      const next = pts[(i + 1) % len];
-      const midX = (p.x + next.x) * 0.5;
-      const midY = (p.y + next.y) * 0.5;
-      ctx.quadraticCurveTo(p.x, p.y, midX, midY);
-    }
-    ctx.closePath();
-  }
-
   _drawDroplets(ctx) {
     for (const d of this.droplets) {
       ctx.save();
       const g = ctx.createRadialGradient(d.x - 1.5, d.y - 1.5, 0.5, d.x, d.y, d.r);
       g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.5, 'rgba(170, 238, 255, 0.85)');
-      g.addColorStop(1, 'rgba(90, 195, 235, 0.3)');
+      g.addColorStop(0.55, 'rgba(182, 242, 255, 0.88)');
+      g.addColorStop(1, 'rgba(100, 200, 240, 0.25)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
@@ -1505,11 +1516,16 @@ class EarMinerEngine {
       if (p.kind === 'bubble') {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(208, 248, 255, 0.45)';
+        ctx.fillStyle = 'rgba(220, 250, 255, 0.5)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
         ctx.lineWidth = 1;
         ctx.stroke();
+      } else if (p.kind === 'flake') {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.r, -p.r * 0.65, p.r * 2, p.r * 1.3);
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1520,24 +1536,26 @@ class EarMinerEngine {
     }
   }
 
+  // Glossy curved dark-chrome real endoscope tools entering from the bottom of the lens (matching the reference photo!)
   _drawTool(ctx) {
     const tx = this.toolPos.x;
     const ty = this.toolPos.y;
-    // Shaft comes smoothly from left canal entrance
-    const baseX = -40;
-    const baseY = CanalGeometry.centerY(20) + (ty - 290) * 0.42;
+    // Shaft anchors naturally at the bottom-left edge of the circular endoscope lens
+    const baseX = this.CX - 95 + (tx - this.CX) * 0.35;
+    const baseY = this.S + 55;
     const angle = Math.atan2(ty - baseY, tx - baseX);
+    const shaftLen = Math.hypot(tx - baseX, ty - baseY);
 
     ctx.save();
 
-    // Soft drop shadow cast by tool onto ear canal
+    // Realistic curved tool shadow cast onto canal/earwax
     ctx.save();
-    ctx.translate(6, 12);
+    ctx.translate(8, 12);
     ctx.beginPath();
     ctx.moveTo(baseX, baseY);
     ctx.lineTo(tx, ty);
-    ctx.strokeStyle = 'rgba(30, 10, 6, 0.28)';
-    ctx.lineWidth = 11;
+    ctx.strokeStyle = 'rgba(24, 6, 3, 0.36)';
+    ctx.lineWidth = 14;
     ctx.lineCap = 'round';
     ctx.stroke();
     ctx.restore();
@@ -1545,50 +1563,57 @@ class EarMinerEngine {
     ctx.translate(tx, ty);
     ctx.rotate(angle);
 
-    const shaftLen = Math.hypot(tx - baseX, ty - baseY);
-
     if (this.tool === 'scoop') {
-      // Metallic cylindrical shaft
-      this._drawMetalShaft(ctx, -shaftLen, -14, 7.5, '#d6dde4', '#707b86');
-      // Tapered neck
-      this._drawMetalShaft(ctx, -16, -2, 4.5, '#e8eef5', '#87939f');
-      // Iconic curved ring scoop loop (环形挖耳勺)
-      ctx.beginPath();
-      ctx.ellipse(9, 0, 13, 8.5, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = '#eef4fa';
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(92, 104, 118, 0.7)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      // Subtle LED glint on scoop tip
-      ctx.beginPath();
-      ctx.arc(16, -3, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 252, 224, 0.9)';
-      ctx.fill();
-    } else if (this.tool === 'forceps') {
-      // Sleek ENT alligator forceps shaft
-      this._drawMetalShaft(ctx, -shaftLen, -10, 8.5, '#cfd6de', '#5f6a75');
-      // Hinge collar
-      ctx.fillStyle = '#8b96a3';
-      ctx.fillRect(-14, -5.5, 10, 11);
+      // Glossy curved dark-gunmetal real ear scoop (inspired directly by the livestream screenshot!)
+      this._drawChromeShaft(ctx, -shaftLen, -14, 10, '#a8adb5', '#343840');
 
-      // Articulated serrated jaws!
+      // Curved spoon bowl head
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(6, 0, 22, 13, 0, 0, Math.PI * 2);
+      const spoonGrad = ctx.createRadialGradient(2, -4, 2, 6, 0, 24);
+      spoonGrad.addColorStop(0, '#eef3f9');
+      spoonGrad.addColorStop(0.28, '#959ba4');
+      spoonGrad.addColorStop(0.68, '#4e5058');
+      spoonGrad.addColorStop(1, '#26242a');
+      ctx.fillStyle = spoonGrad;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 248, 255, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Concave scooped inner shadow + bright white LED pinpoint reflections!
+      ctx.beginPath();
+      ctx.ellipse(8, 1, 14, 7.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(24, 20, 26, 0.38)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(12, -5, 5, 2.2, -0.25, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.fill();
+      ctx.restore();
+    } else if (this.tool === 'forceps') {
+      // Precision ENT alligator forceps entering from bottom
+      this._drawChromeShaft(ctx, -shaftLen, -10, 10, '#cfd6df', '#444b55');
+      ctx.fillStyle = '#6f7784';
+      ctx.fillRect(-14, -6, 10, 12);
+
       const spread = 0.08 + this.jawOpen * 0.44;
       // Upper jaw
       ctx.save();
       ctx.translate(-5, -2.5);
       ctx.rotate(-spread);
       ctx.beginPath();
-      ctx.moveTo(0, -2.5);
-      ctx.lineTo(24, -1.5);
-      ctx.lineTo(27, 2.2);
-      ctx.lineTo(0, 2.5);
+      ctx.moveTo(0, -3);
+      ctx.lineTo(28, -1.8);
+      ctx.lineTo(31, 2.5);
+      ctx.lineTo(0, 2.8);
       ctx.closePath();
-      ctx.fillStyle = '#e5ecf2';
+      ctx.fillStyle = '#dfe6ef';
       ctx.fill();
-      ctx.strokeStyle = '#5f6973';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#3f4752';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.restore();
 
@@ -1597,89 +1622,82 @@ class EarMinerEngine {
       ctx.translate(-5, 2.5);
       ctx.rotate(spread);
       ctx.beginPath();
-      ctx.moveTo(0, -2.5);
-      ctx.lineTo(27, -2.2);
-      ctx.lineTo(24, 1.5);
-      ctx.lineTo(0, 2.5);
+      ctx.moveTo(0, -2.8);
+      ctx.lineTo(31, -2.5);
+      ctx.lineTo(28, 1.8);
+      ctx.lineTo(0, 3);
       ctx.closePath();
-      ctx.fillStyle = '#d3dce4';
+      ctx.fillStyle = '#bcc5d0';
       ctx.fill();
-      ctx.strokeStyle = '#5f6973';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#3f4752';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.restore();
     } else if (this.tool === 'drops') {
-      // Translucent glass/silicone dropper
-      this._drawMetalShaft(ctx, -shaftLen, -22, 11, 'rgba(220, 246, 255, 0.72)', 'rgba(110, 185, 215, 0.65)');
-      // Liquid column inside dropper
-      ctx.fillStyle = 'rgba(128, 224, 255, 0.55)';
-      ctx.fillRect(-shaftLen, -3.5, shaftLen - 16, 7);
-      // Tapered nozzle tip
+      // Translucent softening-drop cannula
+      this._drawChromeShaft(ctx, -shaftLen, -20, 12, 'rgba(225, 248, 255, 0.8)', 'rgba(98, 178, 212, 0.7)');
+      ctx.fillStyle = 'rgba(130, 228, 255, 0.58)';
+      ctx.fillRect(-shaftLen, -4, shaftLen - 16, 8);
       ctx.beginPath();
-      ctx.moveTo(-22, -5.5);
-      ctx.lineTo(10, -2);
-      ctx.lineTo(10, 2);
-      ctx.lineTo(-22, 5.5);
+      ctx.moveTo(-20, -6);
+      ctx.lineTo(12, -2.2);
+      ctx.lineTo(12, 2.2);
+      ctx.lineTo(-20, 6);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(218, 245, 255, 0.85)';
+      ctx.fillStyle = 'rgba(224, 248, 255, 0.88)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(120, 195, 225, 0.85)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      // Hanging shimmer drop
-      const dropR = this.pointer.down ? 4.8 : 3.4 + Math.sin(this.time * 4) * 0.5;
-      ctx.beginPath();
-      ctx.arc(13, 0, dropR, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(180, 244, 255, 0.9)';
-      ctx.fill();
-    } else if (this.tool === 'suction') {
-      // Stainless micro-suction cannula
-      this._drawMetalShaft(ctx, -shaftLen, 8, 9.5, '#d5dee8', '#5c6976');
-      // Dark hollow suction bore opening
-      ctx.beginPath();
-      ctx.ellipse(9, 0, 3.5, 4.8, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#182128';
-      ctx.fill();
-      ctx.strokeStyle = '#eef5fc';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(110, 195, 228, 0.9)';
+      ctx.lineWidth = 1.3;
       ctx.stroke();
 
-      // Active suction airflow arcs
+      const dropR = this.pointer.down ? 5.2 : 3.6 + Math.sin(this.time * 4) * 0.5;
+      ctx.beginPath();
+      ctx.arc(15, 0, dropR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(195, 248, 255, 0.94)';
+      ctx.fill();
+    } else if (this.tool === 'suction') {
+      // Stainless micro-suction tube
+      this._drawChromeShaft(ctx, -shaftLen, 10, 11, '#d8e1ec', '#4b5562');
+      ctx.beginPath();
+      ctx.ellipse(11, 0, 4, 5.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#12181f';
+      ctx.fill();
+      ctx.strokeStyle = '#f0f6fc';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
       if (this.pointer.down) {
         for (let i = 0; i < 3; i++) {
-          const phase = ((this.time * 3.2 + i * 0.33) % 1);
-          const dist = 54 * (1 - phase) + 12;
+          const phase = (this.time * 3.4 + i * 0.33) % 1;
+          const dist = 56 * (1 - phase) + 14;
           ctx.beginPath();
-          ctx.arc(10, 0, dist, -0.58, 0.58);
-          ctx.strokeStyle = `rgba(145, 232, 255, ${(1 - phase) * 0.65})`;
-          ctx.lineWidth = 2;
+          ctx.arc(12, 0, dist, -0.62, 0.62);
+          ctx.strokeStyle = `rgba(155, 236, 255, ${(1 - phase) * 0.68})`;
+          ctx.lineWidth = 2.2;
           ctx.stroke();
         }
       }
     } else if (this.tool === 'feather') {
-      // Warm bamboo handle
-      this._drawMetalShaft(ctx, -shaftLen, -18, 7, '#e2be82', '#946c34');
-      // Fluffy goose feather plume!
-      const sway = Math.max(-0.35, Math.min(0.35, -this.toolPos.vy * 0.0008));
+      this._drawChromeShaft(ctx, -shaftLen, -18, 7.5, '#e6c286', '#8d642e');
+      const sway = Math.max(-0.35, Math.min(0.35, -this.toolPos.vx * 0.0007));
       ctx.rotate(sway);
-      const plumeGrad = ctx.createRadialGradient(8, 0, 3, 6, 0, 30);
-      plumeGrad.addColorStop(0, '#fffdf7');
-      plumeGrad.addColorStop(0.65, '#f8edd8');
-      plumeGrad.addColorStop(1, 'rgba(245, 224, 185, 0.15)');
-
       for (let i = -5; i <= 5; i++) {
         const a = i * 0.14;
-        const len = 28 - Math.abs(i) * 2.2;
+        const len = 30 - Math.abs(i) * 2.2;
         ctx.beginPath();
         ctx.moveTo(-16, 0);
-        ctx.quadraticCurveTo(0, i * 3.8, Math.cos(a) * len + 4, Math.sin(a) * len);
-        ctx.strokeStyle = 'rgba(255, 250, 236, 0.72)';
-        ctx.lineWidth = 3.2;
+        ctx.quadraticCurveTo(0, i * 4, Math.cos(a) * len + 4, Math.sin(a) * len);
+        ctx.strokeStyle = 'rgba(255, 250, 236, 0.78)';
+        ctx.lineWidth = 3.4;
         ctx.lineCap = 'round';
         ctx.stroke();
       }
+      const plumeGrad = ctx.createRadialGradient(8, 0, 3, 6, 0, 32);
+      plumeGrad.addColorStop(0, '#fffdf8');
+      plumeGrad.addColorStop(0.65, '#f9eed9');
+      plumeGrad.addColorStop(1, 'rgba(245, 224, 185, 0.12)');
       ctx.beginPath();
-      ctx.ellipse(4, 0, 22, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(4, 0, 24, 14, 0, 0, Math.PI * 2);
       ctx.fillStyle = plumeGrad;
       ctx.fill();
     }
@@ -1687,75 +1705,60 @@ class EarMinerEngine {
     ctx.restore();
   }
 
-  _drawMetalShaft(ctx, x1, x2, thickness, lightCol, darkCol) {
+  _drawChromeShaft(ctx, x1, x2, thickness, lightCol, darkCol) {
     const grad = ctx.createLinearGradient(0, -thickness * 0.5, 0, thickness * 0.5);
     grad.addColorStop(0, darkCol);
-    grad.addColorStop(0.32, lightCol);
-    grad.addColorStop(0.55, '#ffffff');
+    grad.addColorStop(0.3, lightCol);
+    grad.addColorStop(0.52, '#ffffff');
     grad.addColorStop(1, darkCol);
     ctx.fillStyle = grad;
     ctx.fillRect(x1, -thickness * 0.5, x2 - x1, thickness);
   }
 
   _drawEndoscopeLighting(ctx) {
-    // Dynamic warm LED spotlight centered around the tool tip
-    const lx = this.toolPos.x + 28;
-    const ly = this.toolPos.y;
-    const radius = this.lightMode === 1 ? 410 : 340;
+    // Dynamic warm LED camera light following the tool tip
+    const lx = this.toolPos.x;
+    const ly = this.toolPos.y - 12;
+    const radius = this.lightMode === 1 ? 330 : 280;
 
     ctx.save();
-    const lightGrad = ctx.createRadialGradient(lx, ly, 16, lx, ly, radius);
+    const lightGrad = ctx.createRadialGradient(lx, ly, 12, lx, ly, radius);
     if (this.lightMode === 0) {
-      lightGrad.addColorStop(0, 'rgba(255, 246, 226, 0.17)');
-      lightGrad.addColorStop(0.5, 'rgba(255, 230, 195, 0.05)');
+      lightGrad.addColorStop(0, 'rgba(255, 246, 228, 0.2)');
+      lightGrad.addColorStop(0.5, 'rgba(255, 228, 195, 0.06)');
       lightGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     } else if (this.lightMode === 1) {
-      lightGrad.addColorStop(0, 'rgba(242, 250, 255, 0.24)');
-      lightGrad.addColorStop(0.55, 'rgba(230, 244, 255, 0.08)');
+      lightGrad.addColorStop(0, 'rgba(245, 252, 255, 0.28)');
+      lightGrad.addColorStop(0.55, 'rgba(232, 246, 255, 0.09)');
       lightGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     } else {
-      lightGrad.addColorStop(0, 'rgba(255, 214, 132, 0.22)');
-      lightGrad.addColorStop(0.55, 'rgba(255, 190, 96, 0.06)');
+      lightGrad.addColorStop(0, 'rgba(255, 214, 130, 0.24)');
+      lightGrad.addColorStop(0.55, 'rgba(255, 190, 96, 0.07)');
       lightGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     }
     ctx.globalCompositeOperation = 'screen';
     ctx.fillStyle = lightGrad;
-    ctx.fillRect(0, 0, this.W, this.H);
+    ctx.fillRect(0, 0, this.S, this.S);
     ctx.restore();
 
-    // Gentle vignette so the full sculpted outer ear silhouette stays bright and clear
+    // Very soft edge lens glass sheen
     ctx.save();
-    const vig = ctx.createRadialGradient(
-      this.W * 0.5,
-      this.H * 0.5,
-      this.H * 0.58,
-      this.W * 0.5,
-      this.H * 0.5,
-      this.W * 0.68
-    );
+    const vig = ctx.createRadialGradient(this.CX, this.CY, CanalGeometry.LENS_R * 0.84, this.CX, this.CY, CanalGeometry.LENS_R);
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vig.addColorStop(0.78, 'rgba(10, 5, 3, 0.16)');
-    vig.addColorStop(1, 'rgba(6, 2, 1, 0.52)');
+    vig.addColorStop(1, 'rgba(255, 242, 228, 0.16)');
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, this.W, this.H);
-
-    // Subtle endoscope crosshair reticle near center
-    ctx.strokeStyle = 'rgba(255, 232, 190, 0.11)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(this.W * 0.5, this.H * 0.5, 22, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.fillRect(0, 0, this.S, this.S);
     ctx.restore();
   }
 
   _drawFloatingTexts(ctx) {
     ctx.save();
-    ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
     ctx.textAlign = 'center';
     for (const f of this.floatingTexts) {
       const a = Math.min(1, (f.life / f.maxLife) * 1.4);
       ctx.globalAlpha = a;
-      ctx.fillStyle = 'rgba(18, 10, 4, 0.72)';
+      ctx.fillStyle = 'rgba(22, 10, 4, 0.78)';
       ctx.fillText(f.text, f.x + 1.5, f.y + 1.5);
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, f.x, f.y);

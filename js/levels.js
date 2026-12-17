@@ -1,91 +1,71 @@
-// Ear Canal Geometry & Level Definitions for "黄金矿工"
+// First-Person 360° Circular Endoscope Geometry & Realistic Layered Earwax Levels
 
 const CanalGeometry = {
-  WIDTH: 960,
-  HEIGHT: 580,
-  EXIT_X: 92,
-  EARDRUM_X: 838,
+  SIZE: 680,
+  CX: 340,
+  CY: 340,
+  LENS_R: 326,
+  // Tunnel cavity slightly below geometric center to recreate realistic upper flesh overhang
+  TUNNEL_CX: 342,
+  TUNNEL_CY: 368,
+  CANAL_R: 186,
+  EXTRACT_R: 232,
+  EARDRUM_R: 78,
 
-  // Organic gently S-curved ear canal centerline & half-width
-  centerY(x) {
-    const t = Math.max(0, Math.min(1, x / this.WIDTH));
-    return 292 + Math.sin(t * Math.PI * 1.45 - 0.35) * 26 - Math.sin(t * Math.PI * 2.5) * 8;
+  distFromTunnel(x, y) {
+    return Math.hypot(x - this.TUNNEL_CX, y - this.TUNNEL_CY);
   },
 
-  halfHeight(x) {
-    const t = Math.max(0, Math.min(1, x / this.WIDTH));
-    // Funnel wider at outer entrance (left), gentle isthmus in middle, soft recess near eardrum
-    const entranceFlare = Math.pow(Math.max(0, 1 - t * 3.1), 2.1) * 95;
-    const isthmus = -Math.sin(Math.max(0, (t - 0.18) * Math.PI * 1.15)) * 18;
-    const drumTaper = t > 0.84 ? Math.pow((t - 0.84) / 0.16, 1.8) * 34 : 0;
-    return Math.max(76, 118 + entranceFlare + isthmus - drumTaper);
-  },
-
-  topY(x) {
-    return this.centerY(x) - this.halfHeight(x);
-  },
-
-  bottomY(x) {
-    return this.centerY(x) + this.halfHeight(x);
-  },
-
-  // Eardrum curve X given Y (slightly angled membrane)
-  eardrumX(y) {
-    const cy = this.centerY(this.EARDRUM_X);
-    const dy = (y - cy) / 115;
-    return this.EARDRUM_X + dy * 22 - dy * dy * 18;
+  angleFromTunnel(x, y) {
+    return Math.atan2(y - this.TUNNEL_CY, x - this.TUNNEL_CX);
   }
 };
 
-// Deterministic-friendly helper for organic lumpy polygon vertices
-function generateWaxShape(type, rx, ry, seed = Math.random() * 1000) {
+// Realistic craggy, jagged, torn organic earwax polygon (NOT smooth ovals!)
+function generateCraggyPoly(type, rx, ry, seed = Math.random() * 1000) {
   const pts = [];
-  const count = type === 'flake' ? 14 : type === 'crumb' ? 8 : 16;
+  const count = type === 'crumb' ? 9 : type === 'wall_skin' ? 20 : 26;
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2;
-    let rMod = 1;
-    if (type === 'flake') {
-      // Thin curved crescent-like sheet
-      const wave = Math.sin(a * 2 + seed) * 0.14 + Math.cos(a * 3 - seed * 0.7) * 0.08;
-      rMod = 0.92 + wave;
-    } else if (type === 'hard') {
-      // Lumpy compacted nugget / ear-canal cast
-      rMod =
-        0.88 +
-        Math.sin(a * 3 + seed) * 0.14 +
-        Math.cos(a * 5 - seed * 1.3) * 0.08 +
-        Math.sin(a * 2 + seed * 0.4) * 0.08;
-    } else if (type === 'soft') {
-      // Plump smooth waxy blob
-      rMod = 0.9 + Math.sin(a * 3 + seed) * 0.12 + Math.cos(a * 4 + seed) * 0.06;
-    } else {
-      // Crumb
-      rMod = 0.8 + Math.sin(a * 3 + seed) * 0.2;
+    const n1 = Math.sin(a * 3 + seed * 1.1) * 0.14;
+    const n2 = Math.cos(a * 5 - seed * 0.7) * 0.11;
+    const n3 = Math.sin(a * 9 + seed * 2.3) * 0.075;
+    const jag = type === 'crumb' ? Math.cos(a * 7 + seed) * 0.14 : Math.sin(a * 13 - seed * 1.7) * 0.055;
+    const rMod = Math.max(0.58, 0.9 + n1 + n2 + n3 + jag);
+
+    let px = Math.cos(a) * rx * rMod;
+    let py = Math.sin(a) * ry * rMod;
+
+    // Slight crescent bend for curved wall_skin pieces
+    if (type === 'wall_skin') {
+      py += (px * px) / (rx * 3.4);
     }
-    const px = Math.cos(a) * rx * rMod;
-    const py = Math.sin(a) * ry * rMod;
     pts.push({ x: px, y: py });
   }
   return pts;
 }
 
-// Color palettes matching realistic ASMR earwax shades (warm gold, honey, amber, espresso)
+// Color palettes sampled from authentic high-def earwax removal endoscope footage
 const WAX_PALETTES = {
-  flake: [
-    { base: '#f0d28b', hi: '#fff1c7', shade: '#b98c3f', rim: '#8f6524' },
-    { base: '#e5be70', hi: '#fae5ad', shade: '#a87b30', rim: '#7c5519' }
+  // Dry flaky pale sulfur-yellow / ivory layered crust (like the livestream photo)
+  crust: [
+    { hi: '#f7efc9', mid: '#e2cb77', low: '#b8913b', dark: '#542a0e', rim: '#6b3b14' },
+    { hi: '#f2e4b0', mid: '#d8ba61', low: '#a77e2c', dark: '#472009', rim: '#5e310f' }
   ],
+  // Wall-clinging papery ivory-gold dead skin sheets
+  wall_skin: [
+    { hi: '#fbf5dc', mid: '#eadba4', low: '#c7aa63', dark: '#7c5924', rim: '#8f6b32' },
+    { hi: '#f7ecc9', mid: '#e0c984', low: '#b9964a', dark: '#6d4a1b', rim: '#825b26' }
+  ],
+  // Deep compacted dark-amber / oxidized espresso earwax plug ("狗头金/耳结石")
+  plug: [
+    { hi: '#d6a44b', mid: '#9e5c1f', low: '#612d0b', dark: '#2d1103', rim: '#3c1805' },
+    { hi: '#cfa048', mid: '#8b4b17', low: '#522308', dark: '#260e02', rim: '#331404' }
+  ],
+  // Loose dry flaky crumbs
   crumb: [
-    { base: '#edd08e', hi: '#fff3ce', shade: '#b58a3e', rim: '#876222' },
-    { base: '#dfb15b', hi: '#fae0a0', shade: '#9e6d22', rim: '#704910' }
-  ],
-  soft: [
-    { base: '#dda032', hi: '#ffd978', shade: '#9b5e11', rim: '#6b3c07' },
-    { base: '#cf8e26', hi: '#f7c861', shade: '#8d500d', rim: '#5e3205' }
-  ],
-  hard: [
-    { base: '#9e5316', hi: '#d98a36', shade: '#592706', rim: '#3b1702' },
-    { base: '#874212', hi: '#c97828', shade: '#481d04', rim: '#2e1001' }
+    { hi: '#faf2d2', mid: '#e5cf84', low: '#b99546', dark: '#6c4819', rim: '#7c5622' },
+    { hi: '#f1dfb0', mid: '#d4b35d', low: '#9e7529', dark: '#56340c', rim: '#694012' }
   ]
 };
 
@@ -93,59 +73,98 @@ function createWaxPiece(cfg) {
   const type = cfg.type;
   const rx = cfg.rx;
   const ry = cfg.ry;
-  const paletteList = WAX_PALETTES[type];
-  const palette = paletteList[Math.floor(Math.random() * paletteList.length)];
-  const seed = Math.random() * 999;
+  const seed = Math.random() * 9999;
+  const palettes = WAX_PALETTES[type] || WAX_PALETTES.crust;
+  const palette = palettes[Math.floor(Math.random() * palettes.length)];
 
-  // Position relative to walls if specified
   let x = cfg.x;
   let y = cfg.y;
-  if (cfg.wall === 'top') {
-    y = CanalGeometry.topY(x) + ry * (cfg.embed ?? 0.65);
-  } else if (cfg.wall === 'bottom') {
-    y = CanalGeometry.bottomY(x) - ry * (cfg.embed ?? 0.65);
-  } else if (cfg.yOffset !== undefined) {
-    y = CanalGeometry.centerY(x) + cfg.yOffset;
+  let angle = cfg.angle ?? (Math.random() - 0.5) * 0.8;
+
+  // Convenient polar placement inside circular ear canal
+  if (cfg.polarAngle !== undefined && cfg.polarR !== undefined) {
+    x = CanalGeometry.TUNNEL_CX + Math.cos(cfg.polarAngle) * cfg.polarR;
+    y = CanalGeometry.TUNNEL_CY + Math.sin(cfg.polarAngle) * cfg.polarR;
+    if (type === 'wall_skin' && cfg.angle === undefined) {
+      angle = cfg.polarAngle + Math.PI * 0.5;
+    }
   }
 
-  // Approximate realistic "gold weight" in milligrams
   const area = Math.PI * rx * ry;
-  const density = type === 'hard' ? 0.014 : type === 'soft' ? 0.0095 : type === 'flake' ? 0.0045 : 0.0035;
+  const density = type === 'plug' ? 0.013 : type === 'crust' ? 0.0075 : type === 'wall_skin' ? 0.005 : 0.0035;
   const weightMg = Math.max(0.6, +(area * density).toFixed(1));
+
+  // Depth layer: 0 = deep near eardrum, 1 = mid tunnel, 2 = outer foreground
+  const layer = cfg.layer ?? (type === 'plug' ? 0 : type === 'crust' ? 1 : type === 'wall_skin' ? 2 : 2);
 
   const initAdhesion =
     cfg.adhesion !== undefined
       ? cfg.adhesion
-      : type === 'hard'
+      : type === 'plug'
       ? 1.0
-      : type === 'flake'
-      ? 0.65
-      : type === 'soft'
-      ? 0.55
+      : type === 'crust'
+      ? 0.72
+      : type === 'wall_skin'
+      ? 0.62
       : 0.08;
 
   const initHardness =
     cfg.hardness !== undefined
       ? cfg.hardness
-      : type === 'hard'
+      : type === 'plug'
       ? 0.92
-      : type === 'flake'
-      ? 0.35
-      : type === 'soft'
-      ? 0.2
+      : type === 'crust'
+      ? 0.45
+      : type === 'wall_skin'
+      ? 0.28
       : 0.1;
 
-  // Generate subtle surface bumps/speckles inside the piece for realistic organic texture
-  const textureDots = [];
-  const dotCount = type === 'crumb' ? 2 : type === 'flake' ? 6 : 12;
-  for (let i = 0; i < dotCount; i++) {
+  // Generate overlapping internal flaky strata & dark crevices for hyper-realistic texture
+  const strata = [];
+  const strataCount = type === 'crumb' ? 2 : type === 'wall_skin' ? 6 : type === 'crust' ? 11 : 14;
+  for (let i = 0; i < strataCount; i++) {
     const a = Math.random() * Math.PI * 2;
-    const d = Math.random() * 0.62;
-    textureDots.push({
+    const d = Math.random() * 0.55;
+    const srx = rx * (0.18 + Math.random() * 0.34);
+    const sry = ry * (0.14 + Math.random() * 0.28);
+    strata.push({
       x: Math.cos(a) * rx * d,
       y: Math.sin(a) * ry * d,
-      r: 1.5 + Math.random() * (type === 'hard' ? 6 : 3.5),
-      dark: Math.random() > 0.45
+      rot: Math.random() * Math.PI * 2,
+      pts: generateCraggyPoly('crumb', srx, sry, seed + i * 37),
+      shade: Math.random() // <0.3 dark crevice, <0.65 mid flake, >=0.65 bright dry top scale
+    });
+  }
+
+  // Sharp dark fracture cracks across surface
+  const cracks = [];
+  const crackCount = type === 'crumb' ? 0 : type === 'wall_skin' ? 2 : 5;
+  for (let i = 0; i < crackCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const len = Math.min(rx, ry) * (0.35 + Math.random() * 0.55);
+    const sx = (Math.random() - 0.5) * rx * 0.7;
+    const sy = (Math.random() - 0.5) * ry * 0.7;
+    cracks.push({
+      x1: sx,
+      y1: sy,
+      xm: sx + Math.cos(a + 0.3) * len * 0.5,
+      ym: sy + Math.sin(a + 0.3) * len * 0.5,
+      x2: sx + Math.cos(a) * len,
+      y2: sy + Math.sin(a) * len,
+      w: 1.1 + Math.random() * 2.2
+    });
+  }
+
+  // Wet glistening white LED specular dots (iconic in real endoscope footage)
+  const glints = [];
+  const glintCount = type === 'crumb' ? 1 : type === 'wall_skin' ? 3 : 6;
+  for (let i = 0; i < glintCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = 0.15 + Math.random() * 0.55;
+    glints.push({
+      x: Math.cos(a) * rx * d,
+      y: Math.sin(a) * ry * d,
+      r: 1.2 + Math.random() * 2.6
     });
   }
 
@@ -154,57 +173,60 @@ function createWaxPiece(cfg) {
     type,
     name:
       cfg.name ||
-      (type === 'hard'
-        ? '硬核狗头金'
-        : type === 'soft'
-        ? '琥珀软金团'
-        : type === 'flake'
-        ? '薄片金箔'
-        : '微细金砂'),
+      (type === 'plug'
+        ? '深层巨型耳结石'
+        : type === 'crust'
+        ? '酥脆叠层金鳞'
+        : type === 'wall_skin'
+        ? '贴壁老耳皮'
+        : '干脆碎屑'),
+    layer,
     x,
     y,
     vx: 0,
     vy: 0,
     rx,
     ry,
-    angle: cfg.angle || 0,
+    angle,
     vAngle: 0,
-    wall: cfg.wall || null,
     anchorX: x,
     anchorY: y,
     adhesion: initAdhesion,
     maxAdhesion: Math.max(0.1, initAdhesion),
     hardness: initHardness,
-    wetness: 0, // 0..1 from softening drops
+    wetness: 0,
     fizzTimer: 0,
-    points: generateWaxShape(type, rx, ry, seed),
-    textureDots,
+    crackLevel: 0, // 0..1 visual cracking/lifting as you pry!
+    canSplit: cfg.canSplit ?? (type === 'crust' && rx >= 44),
+    hasShedCrumbs: false,
+    points: generateCraggyPoly(type, rx, ry, seed),
+    strata,
+    cracks,
+    glints,
     palette,
     weightMg,
     extracted: false,
-    extractAnim: 0,
     tugOffsetX: 0,
     tugOffsetY: 0,
-    peelProgress: 0, // visual lift curl for flakes
-    highlightFlash: 0
+    highlightFlash: 0,
+    sprite: null // lazily baked high-detail offscreen canvas
   };
 }
 
-function addCrumbCluster(list, cx, cy, count, spreadX = 48, spreadY = 30) {
+function addCrumbRing(list, count, minR = 30, maxR = 155, layer = 2) {
   for (let i = 0; i < count; i++) {
-    const x = cx + (Math.random() - 0.5) * spreadX * 2;
-    const top = CanalGeometry.topY(x) + 12;
-    const bot = CanalGeometry.bottomY(x) - 12;
-    const y = Math.max(top, Math.min(bot, cy + (Math.random() - 0.5) * spreadY * 2));
-    const r = 4.5 + Math.random() * 5.2;
+    const a = Math.random() * Math.PI * 2;
+    const r = minR + Math.random() * (maxR - minR);
+    const sz = 6 + Math.random() * 8.5;
     list.push(
       createWaxPiece({
         type: 'crumb',
-        x,
-        y,
-        rx: r * (0.9 + Math.random() * 0.35),
-        ry: r * (0.85 + Math.random() * 0.3),
+        polarAngle: a,
+        polarR: r,
+        rx: sz * (0.9 + Math.random() * 0.55),
+        ry: sz * (0.65 + Math.random() * 0.45),
         angle: Math.random() * Math.PI * 2,
+        layer,
         adhesion: Math.random() * 0.14
       })
     );
@@ -214,221 +236,412 @@ function addCrumbCluster(list, cx, cy, count, spreadX = 48, spreadY = 30) {
 const LEVELS = [
   {
     id: 1,
-    title: '① 新手浅矿 · 脆片金箔',
-    difficulty: '入门解压',
+    title: '① 直播同款 · 层叠金鳞塞',
+    difficulty: '高能还原',
     story:
-      '耳道壁上贴着几片干爽酥脆的薄片金箔，还散落着细小金砂。先用【环形耳勺】沿着耳壁把薄片一片片刮松拖出，再用【负压微吸】把金砂吸得干干净净！',
+      '高度还原真实可视采耳直播名场面！圆孔耳道被一层层酥黄干脆的鳞片耳皮与深褐老垢塞得严严实实。先用【1 环形耳勺】从下边缘撬裂剥松，把大块干鳞拖出圆镜，再用【4 负压微吸】吸光碎屑！',
     build() {
       const list = [];
-      // Crisp wall flakes along top & bottom
-      list.push(createWaxPiece({ type: 'flake', x: 260, wall: 'top', rx: 40, ry: 12, angle: 0.08, adhesion: 0.5 }));
-      list.push(createWaxPiece({ type: 'flake', x: 420, wall: 'bottom', rx: 46, ry: 13, angle: -0.05, adhesion: 0.55 }));
-      list.push(createWaxPiece({ type: 'flake', x: 560, wall: 'top', rx: 38, ry: 11, angle: -0.06, adhesion: 0.55 }));
-      list.push(createWaxPiece({ type: 'flake', x: 670, wall: 'bottom', rx: 34, ry: 11, angle: 0.07, adhesion: 0.5 }));
-      // Two small soft nuggets
-      list.push(createWaxPiece({ type: 'soft', x: 350, yOffset: -22, rx: 22, ry: 17, adhesion: 0.35 }));
-      list.push(createWaxPiece({ type: 'soft', x: 615, yOffset: 15, rx: 24, ry: 19, adhesion: 0.4 }));
-      // Scattered crumbs
-      addCrumbCluster(list, 310, CanalGeometry.centerY(310) + 35, 7, 65, 25);
-      addCrumbCluster(list, 520, CanalGeometry.centerY(520) - 20, 7, 70, 32);
+      // Deep hidden dark-brown core plug behind the flaky yellow crust
+      list.push(
+        createWaxPiece({
+          type: 'plug',
+          name: '深层褐金核心塞',
+          x: CanalGeometry.TUNNEL_CX - 6,
+          y: CanalGeometry.TUNNEL_CY - 8,
+          rx: 78,
+          ry: 68,
+          layer: 0,
+          adhesion: 0.85,
+          hardness: 0.72
+        })
+      );
+      // Mid overlapping dry jagged flaky yellow crusts (just like the reference photo!)
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          name: '酥黄主鳞片壳',
+          x: CanalGeometry.TUNNEL_CX + 12,
+          y: CanalGeometry.TUNNEL_CY + 6,
+          rx: 74,
+          ry: 52,
+          angle: -0.25,
+          layer: 1,
+          adhesion: 0.65,
+          hardness: 0.4
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          name: '上沿干脆叠层',
+          x: CanalGeometry.TUNNEL_CX - 34,
+          y: CanalGeometry.TUNNEL_CY - 38,
+          rx: 62,
+          ry: 42,
+          angle: 0.35,
+          layer: 1,
+          adhesion: 0.62,
+          hardness: 0.38
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          name: '右侧层叠黄垢',
+          x: CanalGeometry.TUNNEL_CX + 58,
+          y: CanalGeometry.TUNNEL_CY - 22,
+          rx: 50,
+          ry: 40,
+          angle: -0.5,
+          layer: 1,
+          adhesion: 0.6,
+          hardness: 0.36
+        })
+      );
+      // Wall-clinging flaky dead skin strips hugging the pink circular rim
+      const wallAngles = [-2.4, -0.7, 0.45, 1.35, 2.35];
+      wallAngles.forEach((a, idx) => {
+        list.push(
+          createWaxPiece({
+            type: 'wall_skin',
+            polarAngle: a,
+            polarR: 138 + (idx % 2) * 10,
+            rx: 48 + Math.random() * 14,
+            ry: 18 + Math.random() * 6,
+            layer: 2,
+            adhesion: 0.56
+          })
+        );
+      });
+      addCrumbRing(list, 14, 25, 148, 2);
       return list;
     }
   },
   {
     id: 2,
-    title: '② 琥珀矿脉 · 软糯金团',
-    difficulty: '丝滑采耳',
+    title: '② 环壁死皮 · 360°剥壳爽局',
+    difficulty: '强迫症狂喜',
     story:
-      '油润饱满的琥珀软金团藏在耳道中段！用【环形耳勺】把贴壁的软团撬松，或者直接切换【精密耳镊】按住夹稳，整团往左侧耳道口丝滑拉出！',
+      '整整一圈半透明微黄老死皮牢牢贴在粉嫩耳壁上！用【1 环形耳勺】或【2 精密耳镊】沿着圆周一片片掀开剥落，露出一整圈干净透亮的粉红耳道！',
     build() {
       const list = [];
-      list.push(createWaxPiece({ type: 'flake', x: 240, wall: 'bottom', rx: 44, ry: 13, adhesion: 0.55 }));
-      list.push(createWaxPiece({ type: 'soft', x: 340, wall: 'top', rx: 30, ry: 22, embed: 0.85, adhesion: 0.55 }));
-      list.push(createWaxPiece({ type: 'soft', x: 465, yOffset: 24, rx: 34, ry: 26, adhesion: 0.6 }));
-      list.push(createWaxPiece({ type: 'soft', x: 585, wall: 'top', rx: 32, ry: 24, embed: 0.88, adhesion: 0.62 }));
-      list.push(createWaxPiece({ type: 'soft', x: 695, yOffset: -8, rx: 29, ry: 23, adhesion: 0.58 }));
-      list.push(createWaxPiece({ type: 'flake', x: 520, wall: 'bottom', rx: 48, ry: 13, adhesion: 0.6 }));
-      list.push(createWaxPiece({ type: 'flake', x: 730, wall: 'bottom', rx: 32, ry: 11, adhesion: 0.52 }));
-      addCrumbCluster(list, 410, CanalGeometry.centerY(410), 9, 90, 40);
-      addCrumbCluster(list, 660, CanalGeometry.centerY(660) + 20, 8, 70, 32);
+      // 8 overlapping ring wall skins all around 360 degrees
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.15;
+        list.push(
+          createWaxPiece({
+            type: 'wall_skin',
+            name: '环壁整片老耳皮',
+            polarAngle: a,
+            polarR: 136 + (i % 2) * 8,
+            rx: 56,
+            ry: 21,
+            layer: i % 2 === 0 ? 2 : 1,
+            adhesion: 0.58
+          })
+        );
+      }
+      // Two crisp dry flakes tucked near center
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          x: CanalGeometry.TUNNEL_CX - 28,
+          y: CanalGeometry.TUNNEL_CY + 14,
+          rx: 56,
+          ry: 38,
+          layer: 1,
+          adhesion: 0.58
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          x: CanalGeometry.TUNNEL_CX + 32,
+          y: CanalGeometry.TUNNEL_CY - 16,
+          rx: 52,
+          ry: 36,
+          layer: 0,
+          adhesion: 0.62
+        })
+      );
+      addCrumbRing(list, 16, 20, 152, 2);
       return list;
     }
   },
   {
     id: 3,
-    title: '③ 深渊结石 · 巨型狗头金',
-    difficulty: '名场面拔塞',
+    title: '③ 深渊拔塞 · 巨型陈年狗头金',
+    difficulty: '名场面整块拔出',
     story:
-      '高能名场面预警！一块巨型陈年“狗头金”耳结石严严实实堵在鼓膜前！切忌生拉硬拽——先用【软化滴剂】喷洒起泡软化，再用【耳勺】撬松四周，最后【精密耳镊】整块拔出，见证鼓膜重见天日！',
+      '特大号高能预警！一块陈年黑褐巨型耳结石严严实实焊死在耳道中央！切忌硬扯（满意度跌到 40% 会失败）——先用【3 软化滴剂】喷泡软化，再用【1 耳勺】撬松四周，最后【2 精密耳镊】整块拔出，瞬间通透！',
     build() {
       const list = [];
-      // Outer guardian flakes
-      list.push(createWaxPiece({ type: 'flake', x: 280, wall: 'top', rx: 42, ry: 12, adhesion: 0.55 }));
-      list.push(createWaxPiece({ type: 'flake', x: 380, wall: 'bottom', rx: 45, ry: 13, adhesion: 0.6 }));
-      // Soft shoulder wax right in front of the mega plug
-      list.push(createWaxPiece({ type: 'soft', x: 505, wall: 'top', rx: 28, ry: 20, embed: 0.85, adhesion: 0.55 }));
-      // THE MEGA IMPACTED PLUG ("巨型狗头金")
+      // COLOSSAL central impacted earwax plug blocking the whole eardrum
       list.push(
         createWaxPiece({
-          type: 'hard',
-          name: '深渊巨型狗头金',
-          x: 655,
-          yOffset: 2,
-          rx: 66,
-          ry: 58,
+          type: 'plug',
+          name: '巨型陈年狗头金塞',
+          x: CanalGeometry.TUNNEL_CX,
+          y: CanalGeometry.TUNNEL_CY,
+          rx: 112,
+          ry: 98,
+          layer: 0,
           adhesion: 1.0,
-          hardness: 0.95
+          hardness: 0.96
         })
       );
-      // Hidden crumbs behind & around
-      addCrumbCluster(list, 450, CanalGeometry.centerY(450) + 15, 7, 70, 35);
-      addCrumbCluster(list, 755, CanalGeometry.centerY(755), 8, 34, 42);
+      // Outer flaky dry cap partially covering the mega plug
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          name: '表层干裂脆盖',
+          x: CanalGeometry.TUNNEL_CX + 18,
+          y: CanalGeometry.TUNNEL_CY - 12,
+          rx: 68,
+          ry: 46,
+          layer: 1,
+          adhesion: 0.72,
+          hardness: 0.45
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          name: '下缘焦黄硬片',
+          x: CanalGeometry.TUNNEL_CX - 30,
+          y: CanalGeometry.TUNNEL_CY + 34,
+          rx: 58,
+          ry: 36,
+          layer: 1,
+          adhesion: 0.68,
+          hardness: 0.48
+        })
+      );
+      // Rim dead skins
+      [-2.1, -0.4, 0.9, 2.2].forEach((a) => {
+        list.push(
+          createWaxPiece({
+            type: 'wall_skin',
+            polarAngle: a,
+            polarR: 142,
+            rx: 50,
+            ry: 18,
+            layer: 2,
+            adhesion: 0.62
+          })
+        );
+      });
+      addCrumbRing(list, 15, 35, 154, 2);
       return list;
     }
   },
   {
     id: 4,
-    title: '④ 双层矿道 · 顽固硬壳',
-    difficulty: '进阶大师',
+    title: '④ 双核矿洞 · 焦糖硬壳叠层',
+    difficulty: '进阶采耳大师',
     story:
-      '上下耳壁结满了成片的老化薄壳，中段与深处各卡着一块高纯度硬核矿石。配合【软化滴剂】+【耳勺】+【精密耳镊】交替作业，享受层层剥离的极速爽感！',
+      '两块紧挨着的焦糖褐硬核耳结石被大片干脆黄壳包裹着！注意别戳到敏感的粉红耳壁，灵活搭配【软化滴剂】+【耳勺】+【耳镊】+【鹅毛棒】，完美通关！',
     build() {
       const list = [];
-      // Long wall crusts
-      list.push(createWaxPiece({ type: 'flake', x: 235, wall: 'top', rx: 46, ry: 13, adhesion: 0.68 }));
-      list.push(createWaxPiece({ type: 'flake', x: 350, wall: 'top', rx: 44, ry: 13, adhesion: 0.72 }));
-      list.push(createWaxPiece({ type: 'flake', x: 270, wall: 'bottom', rx: 48, ry: 13, adhesion: 0.68 }));
-      list.push(createWaxPiece({ type: 'flake', x: 530, wall: 'bottom', rx: 50, ry: 14, adhesion: 0.74 }));
-
-      // Mid-canal hard nugget
       list.push(
         createWaxPiece({
-          type: 'hard',
-          name: '中段琥珀硬核',
-          x: 445,
-          yOffset: -6,
-          rx: 46,
+          type: 'plug',
+          name: '左翼焦糖老矿',
+          x: CanalGeometry.TUNNEL_CX - 46,
+          y: CanalGeometry.TUNNEL_CY - 16,
+          rx: 76,
+          ry: 68,
+          layer: 0,
+          adhesion: 0.95,
+          hardness: 0.88
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'plug',
+          name: '右翼深褐硬核',
+          x: CanalGeometry.TUNNEL_CX + 48,
+          y: CanalGeometry.TUNNEL_CY + 22,
+          rx: 74,
+          ry: 64,
+          layer: 0,
+          adhesion: 0.95,
+          hardness: 0.9
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          x: CanalGeometry.TUNNEL_CX,
+          y: CanalGeometry.TUNNEL_CY - 44,
+          rx: 68,
+          ry: 40,
+          layer: 1,
+          adhesion: 0.72
+        })
+      );
+      list.push(
+        createWaxPiece({
+          type: 'crust',
+          x: CanalGeometry.TUNNEL_CX - 10,
+          y: CanalGeometry.TUNNEL_CY + 46,
+          rx: 66,
           ry: 38,
-          adhesion: 0.92,
-          hardness: 0.85
+          layer: 1,
+          adhesion: 0.7
         })
       );
-      // Deep hard nugget
-      list.push(
-        createWaxPiece({
-          type: 'hard',
-          name: '深层古金原石',
-          x: 690,
-          yOffset: 10,
-          rx: 54,
-          ry: 46,
-          adhesion: 0.98,
-          hardness: 0.92
-        })
-      );
-      list.push(createWaxPiece({ type: 'soft', x: 585, wall: 'top', rx: 28, ry: 21, embed: 0.85, adhesion: 0.6 }));
-      addCrumbCluster(list, 340, CanalGeometry.centerY(340), 7, 60, 35);
-      addCrumbCluster(list, 610, CanalGeometry.centerY(610) + 12, 9, 70, 38);
+      for (let i = 0; i < 6; i++) {
+        list.push(
+          createWaxPiece({
+            type: 'wall_skin',
+            polarAngle: (i / 6) * Math.PI * 2,
+            polarR: 140,
+            rx: 48,
+            ry: 17,
+            layer: 2,
+            adhesion: 0.64
+          })
+        );
+      }
+      addCrumbRing(list, 18, 20, 155, 2);
       return list;
     }
   },
   {
     id: 5,
-    title: '⑤ 传说金矿 · 百年陈酿',
+    title: '⑤ 传说百年矿 · 三重爆满封印',
     difficulty: '终极解压王',
     story:
-      '传说级满载矿洞！从耳道入口到鼓膜前全线丰收：酥脆金箔、软糯琥珀团、细密金砂，以及压轴镇洞的“百年黄金矿王”！耐心软化、步步推进，来一场史诗级大丰收！',
+      '全网最夸张的爆满级“百年老耳道”！三层立体叠加：满壁耳皮 + 层叠脆鳞 + 镇洞巨无霸黑金矿王！耐住性子层层瓦解，见证彻底清空后的极致爽感！',
     build() {
       const list = [];
-      // Layered flakes top & bottom
-      list.push(createWaxPiece({ type: 'flake', x: 225, wall: 'top', rx: 46, ry: 13, adhesion: 0.7 }));
-      list.push(createWaxPiece({ type: 'flake', x: 355, wall: 'bottom', rx: 50, ry: 14, adhesion: 0.75 }));
-      list.push(createWaxPiece({ type: 'flake', x: 475, wall: 'top', rx: 48, ry: 13, adhesion: 0.75 }));
-      list.push(createWaxPiece({ type: 'flake', x: 610, wall: 'bottom', rx: 44, ry: 13, adhesion: 0.72 }));
-
-      // Front soft cluster
-      list.push(createWaxPiece({ type: 'soft', x: 310, yOffset: -18, rx: 30, ry: 24, adhesion: 0.6 }));
-      list.push(createWaxPiece({ type: 'hard', name: '前哨黑金块', x: 460, yOffset: 18, rx: 42, ry: 34, adhesion: 0.9, hardness: 0.82 }));
-      list.push(createWaxPiece({ type: 'soft', x: 575, yOffset: -24, rx: 28, ry: 22, adhesion: 0.62 }));
-
-      // Colossal boss plug right before eardrum
+      // Boss plug at bottom layer
       list.push(
         createWaxPiece({
-          type: 'hard',
-          name: '百年黄金矿王',
-          x: 700,
-          yOffset: 4,
-          rx: 70,
-          ry: 60,
+          type: 'plug',
+          name: '百年黑金矿王',
+          x: CanalGeometry.TUNNEL_CX,
+          y: CanalGeometry.TUNNEL_CY,
+          rx: 122,
+          ry: 108,
+          layer: 0,
           adhesion: 1.0,
           hardness: 1.0
         })
       );
-
-      addCrumbCluster(list, 260, CanalGeometry.centerY(260) + 18, 8, 55, 34);
-      addCrumbCluster(list, 540, CanalGeometry.centerY(540), 10, 80, 42);
-      addCrumbCluster(list, 775, CanalGeometry.centerY(775), 6, 26, 36);
+      // 4 dense overlapping mid crusts completely burying the boss
+      const offsets = [
+        { dx: -44, dy: -36, rx: 66, ry: 46 },
+        { dx: 46, dy: -28, rx: 64, ry: 44 },
+        { dx: -36, dy: 42, rx: 62, ry: 44 },
+        { dx: 42, dy: 38, rx: 66, ry: 46 }
+      ];
+      offsets.forEach((o, i) => {
+        list.push(
+          createWaxPiece({
+            type: 'crust',
+            name: '百年酥脆矿壳',
+            x: CanalGeometry.TUNNEL_CX + o.dx,
+            y: CanalGeometry.TUNNEL_CY + o.dy,
+            rx: o.rx,
+            ry: o.ry,
+            layer: 1,
+            adhesion: 0.78,
+            hardness: 0.52
+          })
+        );
+      });
+      // Full outer ring of wall skins
+      for (let i = 0; i < 7; i++) {
+        list.push(
+          createWaxPiece({
+            type: 'wall_skin',
+            polarAngle: (i / 7) * Math.PI * 2 + 0.2,
+            polarR: 142,
+            rx: 52,
+            ry: 19,
+            layer: 2,
+            adhesion: 0.68
+          })
+        );
+      }
+      addCrumbRing(list, 20, 18, 156, 2);
       return list;
     }
   },
   {
     id: 6,
-    title: '∞ 随机盲盒矿洞',
+    title: '∞ 随机直播盲盒耳道',
     difficulty: '无限重玩',
     story:
-      '每次进入都会随机生成全新的耳道矿脉组合——也许是成片薄脆金箔，也许藏着意想不到的巨无霸老矿石！随时点击“重置”刷新新耳道！',
+      '每次点“重置”都会随机生成全新堵塞程度与材质组合的真实耳道！永远不知道撬开表层脆鳞后，底下藏着多大的极品狗头金！',
     build() {
       const list = [];
-      // 3-5 random wall flakes
-      const flakeCount = 3 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < flakeCount; i++) {
-        const x = 220 + i * (490 / flakeCount) + (Math.random() - 0.5) * 45;
+      const plugCount = Math.random() > 0.45 ? 1 : 2;
+      if (plugCount === 1) {
         list.push(
           createWaxPiece({
-            type: 'flake',
-            x,
-            wall: i % 2 === 0 ? 'top' : 'bottom',
-            rx: 34 + Math.random() * 18,
-            ry: 10 + Math.random() * 4,
-            adhesion: 0.5 + Math.random() * 0.25
-          })
-        );
-      }
-      // 2-3 soft lumps
-      const softCount = 2 + Math.floor(Math.random() * 2);
-      for (let i = 0; i < softCount; i++) {
-        const x = 290 + Math.random() * 360;
-        list.push(
-          createWaxPiece({
-            type: 'soft',
-            x,
-            yOffset: (Math.random() - 0.5) * 70,
-            rx: 22 + Math.random() * 14,
-            ry: 18 + Math.random() * 11,
-            adhesion: 0.45 + Math.random() * 0.25
-          })
-        );
-      }
-      // 1-2 big hard plugs
-      const hardCount = 1 + (Math.random() > 0.45 ? 1 : 0);
-      for (let i = 0; i < hardCount; i++) {
-        const x = hardCount === 1 ? 620 + Math.random() * 75 : 450 + i * 225 + (Math.random() - 0.5) * 30;
-        list.push(
-          createWaxPiece({
-            type: 'hard',
-            name: i === hardCount - 1 ? '盲盒巨型狗头金' : '盲盒琥珀老矿',
-            x,
-            yOffset: (Math.random() - 0.5) * 32,
-            rx: 44 + Math.random() * 24,
-            ry: 36 + Math.random() * 22,
+            type: 'plug',
+            name: '盲盒巨型耳结石',
+            x: CanalGeometry.TUNNEL_CX + (Math.random() - 0.5) * 24,
+            y: CanalGeometry.TUNNEL_CY + (Math.random() - 0.5) * 24,
+            rx: 82 + Math.random() * 34,
+            ry: 72 + Math.random() * 30,
+            layer: 0,
             adhesion: 0.88 + Math.random() * 0.12,
-            hardness: 0.8 + Math.random() * 0.2
+            hardness: 0.78 + Math.random() * 0.22
+          })
+        );
+      } else {
+        for (let i = 0; i < 2; i++) {
+          list.push(
+            createWaxPiece({
+              type: 'plug',
+              name: i === 0 ? '盲盒左矿核' : '盲盒右矿核',
+              x: CanalGeometry.TUNNEL_CX + (i === 0 ? -42 : 42),
+              y: CanalGeometry.TUNNEL_CY + (Math.random() - 0.5) * 34,
+              rx: 64 + Math.random() * 18,
+              ry: 56 + Math.random() * 16,
+              layer: 0,
+              adhesion: 0.9,
+              hardness: 0.85
+            })
+          );
+        }
+      }
+      const crustCount = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < crustCount; i++) {
+        const a = (i / crustCount) * Math.PI * 2 + Math.random() * 0.5;
+        const r = 24 + Math.random() * 48;
+        list.push(
+          createWaxPiece({
+            type: 'crust',
+            polarAngle: a,
+            polarR: r,
+            rx: 50 + Math.random() * 24,
+            ry: 34 + Math.random() * 18,
+            layer: 1,
+            adhesion: 0.6 + Math.random() * 0.2
           })
         );
       }
-      // Random crumbs
-      addCrumbCluster(list, 350, CanalGeometry.centerY(350), 8 + Math.floor(Math.random() * 6), 110, 42);
-      addCrumbCluster(list, 620, CanalGeometry.centerY(620), 7 + Math.floor(Math.random() * 6), 100, 42);
+      const wallCount = 5 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < wallCount; i++) {
+        list.push(
+          createWaxPiece({
+            type: 'wall_skin',
+            polarAngle: (i / wallCount) * Math.PI * 2 + Math.random() * 0.3,
+            polarR: 136 + Math.random() * 10,
+            rx: 44 + Math.random() * 16,
+            ry: 16 + Math.random() * 6,
+            layer: 2,
+            adhesion: 0.55 + Math.random() * 0.15
+          })
+        );
+      }
+      addCrumbRing(list, 14 + Math.floor(Math.random() * 8), 20, 155, 2);
       return list;
     }
   }

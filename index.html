@@ -51,29 +51,31 @@
 
     <!-- Main Content Area -->
     <main class="main-stage">
-      <!-- Left: Endoscope Viewport -->
+      <!-- Left: Circular Live Endoscope Viewport -->
       <section class="viewport-section">
-        <div class="scope-frame">
+        <div class="scope-frame scope-live-frame">
           <div class="scope-hud scope-hud-tl">
-            <span class="rec-dot"></span>
+            <span class="live-pill"><span class="rec-dot"></span> 采耳直播</span>
             <span>HD-SCOPE 4K</span>
             <span class="hud-sep">|</span>
-            <span id="hudDepth">焦距 12.4mm</span>
+            <span id="hudDepth">探头深度 9.5mm</span>
           </div>
           <div class="scope-hud scope-hud-tr">
             <span id="hudToolName">环形耳勺</span>
             <span class="hud-sep">|</span>
-            <span id="hudActionHint">按住刮剥并向左拖出</span>
+            <span id="hudActionHint">撬裂表层脆鳞，松动后拖向圆镜边缘拔出</span>
           </div>
 
-          <canvas id="gameCanvas" width="960" height="580"></canvas>
+          <div class="lens-stage">
+            <canvas id="gameCanvas" width="680" height="680"></canvas>
+          </div>
 
           <!-- Floating Feedback Toast inside Viewport -->
           <div id="toastBanner" class="toast-banner" aria-live="polite"></div>
 
-          <!-- Exit Zone Indicator -->
-          <div class="exit-zone-tag">← 拖出耳道口回收</div>
-          <div class="eardrum-zone-tag">鼓膜区 · 轻柔操作 →</div>
+          <!-- Bottom Live Hints -->
+          <div class="exit-zone-tag">↗ 撬松后拖至圆镜外圈拔出</div>
+          <div class="eardrum-zone-tag">⚠️ 轻避外圈粉红耳壁 &amp; 中心鼓膜</div>
         </div>
 
         <!-- Bottom Tool Dock -->
@@ -111,16 +113,26 @@
         </nav>
       </section>
 
-      <!-- Right: Golden Specimen Tray & Info Panel -->
+      <!-- Right: Outer Ear Map, Golden Specimen Tray & Info Panel -->
       <aside class="side-panel">
+        <div class="panel-card earmap-card">
+          <div class="panel-header">
+            <h2>👂 耳朵外形 · 实时探头定位</h2>
+            <span id="earMapDepth" class="diff-tag">浅层 9.5mm</span>
+          </div>
+          <div class="earmap-wrap">
+            <canvas id="earMapCanvas" width="320" height="145"></canvas>
+          </div>
+        </div>
+
         <div class="panel-card tray-card">
           <div class="panel-header">
             <h2>🏆 黄金战利品盘</h2>
             <span id="goldWeight" class="gold-weight">0.0 mg</span>
           </div>
           <div class="tray-canvas-wrap">
-            <canvas id="trayCanvas" width="320" height="240"></canvas>
-            <div id="trayEmptyHint" class="tray-empty-hint">将挖出的“金矿”拖到左侧耳道口<br/>即可落入收藏盘称重</div>
+            <canvas id="trayCanvas" width="320" height="210"></canvas>
+            <div id="trayEmptyHint" class="tray-empty-hint">把撬松的耳结石/脆鳞拖向圆镜边缘<br/>即可拔出落入战利品盘</div>
           </div>
           <div class="tray-metrics">
             <div class="metric-box">
@@ -145,10 +157,10 @@
           </div>
           <p id="levelStory" class="level-story"></p>
           <div class="tips-list">
-            <div class="tip-row"><span class="tip-dot gold"></span><span><b>薄片金箔：</b>用 <b>耳勺</b> 沿耳壁刮下，或用 <b>耳镊</b> 夹剥</span></div>
-            <div class="tip-row"><span class="tip-dot amber"></span><span><b>硬核老矿：</b>先滴 <b>软化滴剂</b> 起泡，再撬边 + <b>耳镊</b> 整块拔出</span></div>
-            <div class="tip-row"><span class="tip-dot sand"></span><span><b>碎屑金砂：</b>切换 <b>负压微吸</b> 一键扫光</span></div>
-            <div class="tip-row"><span class="tip-dot pink"></span><span><b>呵护耳道：</b>别猛戳耳壁和鼓膜，满意度降至 <b>40%</b> 会直接失败！快用 <b>鹅毛棒</b> 抚平</span></div>
+            <div class="tip-row"><span class="tip-dot gold"></span><span><b>酥脆金鳞/耳皮：</b>用 <b>耳勺</b> 撬裂剥离，松动后拖向圆镜外圈即可拔出</span></div>
+            <div class="tip-row"><span class="tip-dot amber"></span><span><b>深层黑褐耳结石：</b>先喷 <b>软化滴剂</b> 起泡，再撬松用 <b>耳镊</b> 整块拔出</span></div>
+            <div class="tip-row"><span class="tip-dot sand"></span><span><b>崩落的干脆碎屑：</b>切换 <b>负压微吸</b> 一键扫净</span></div>
+            <div class="tip-row"><span class="tip-dot pink"></span><span><b>满意度红线：</b>别乱戳外圈粉红耳壁和中心鼓膜，降至 <b>40%</b> 即失败！用 <b>鹅毛棒</b> 恢复</span></div>
           </div>
         </div>
       </aside>
