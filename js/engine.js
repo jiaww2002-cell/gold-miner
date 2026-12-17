@@ -555,16 +555,21 @@ class EarMinerEngine {
     return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
   }
 
-  // Pick topmost layer wax piece under (x, y) so outer crusts are realistically peeled before deep plugs
-  _findTopWaxAt(x, y, pad = 14) {
+  // Pick topmost wax piece under (x, y); optional preferAdhered avoids tiny shed crumbs hijacking scoop mid-scrape!
+  _findTopWaxAt(x, y, pad = 14, preferAdhered = false) {
     let best = null;
     let bestScore = -1e9;
     for (const w of this.waxes) {
       if (w.extracted) continue;
       if (!this._hitTestWax(x, y, w, pad)) continue;
       const dist = Math.hypot(x - w.x, y - w.y);
-      const looseBonus = w.adhesion <= 0.08 ? 40 : 0;
-      const score = w.layer * 200 + looseBonus - dist;
+      let bonus = w.adhesion <= 0.08 ? 40 : 0;
+      if (preferAdhered) {
+        if (w.type === 'crumb') bonus = -180;
+        else if (w.needsScoop && !w.scrapedLoose) bonus = 140;
+        else if (w.adhesion > 0.08) bonus = 70;
+      }
+      const score = w.layer * 200 + bonus - dist;
       if (score > bestScore) {
         bestScore = score;
         best = w;
@@ -606,6 +611,15 @@ class EarMinerEngine {
     // 2. Otherwise grab topmost wax piece
     const best = this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 16);
     if (best) {
+      // Wall-plastered big earwax slabs MUST be slowly scraped loose with the Ring Ear Scoop first!
+      if (best.needsScoop && !best.scrapedLoose && best.adhesion > 0.08) {
+        best.highlightFlash = 1.0;
+        this.audio.playForcepsClick(false);
+        this._spawnFloatingText(best.x, best.y - 12, '粘太紧！先用耳勺刮松', '#ffd36e');
+        this._hint('这块大耳屎紧紧粘在耳壁上夹不起来！先切【1 环形耳勺】慢慢刮松翘起，再换夹子夹出！');
+        return;
+      }
+
       this.grabbedWax = best;
       this.grabOffset.x = best.x - this.toolPos.x;
       this.grabOffset.y = best.y - this.toolPos.y;
@@ -879,10 +893,12 @@ class EarMinerEngine {
     return Math.min(99, Math.round(combined * 100));
   }
 
-  // Live 4-step "解压挖耳屎" guided checklist + recommended tool!
+  // Live guided checklist + recommended tool (highlights Scoop -> Forceps combo!)
   getStepGuide() {
     const hairsTotal = this.coarseHairs.length;
     const hairsLeft = this.coarseHairs.filter((h) => !h.plucked).length;
+    const stuckPlaques = this.waxes.filter((w) => !w.extracted && w.needsScoop && !w.scrapedLoose);
+    const readyPlaques = this.waxes.filter((w) => !w.extracted && w.needsScoop && w.scrapedLoose);
     const hardNeedsSoften = this.waxes.filter((w) => !w.extracted && w.type === 'plug' && w.hardness > 0.45).length;
     const bigWaxLeft = this.waxes.filter((w) => !w.extracted && w.type !== 'crumb').length;
     const crumbsLeft = this.waxes.filter((w) => !w.extracted && w.type === 'crumb').length;
@@ -898,12 +914,20 @@ class EarMinerEngine {
     } else if (hairsLeft > 0) {
       recommendedTool = 'forceps';
       stepText = `步骤 1/4：用【2 精密耳镊】拔除阻挡粗毛（剩 ${hairsLeft} 根）`;
+    } else if (stuckPlaques.length > 0) {
+      recommendedTool = 'scoop';
+      stepText = `步骤 2/4：用【1 环形耳勺】慢慢刮松粘壁大块耳屎（剩 ${stuckPlaques.length} 块）`;
+    } else if (readyPlaques.length > 0) {
+      recommendedTool = 'forceps';
+      stepText = `步骤 2/4：刮松啦！换【2 精密耳镊】把翘起的大耳屎整块夹出！（剩 ${readyPlaques.length} 块）`;
     } else if (bigWaxLeft > 0) {
       if (hardNeedsSoften > 0 && bigWaxLeft <= 2) {
         recommendedTool = 'drops';
         stepText = '步骤 2/4：用【3 软化滴剂】喷泡软化深层老结石！';
       } else {
-        const hasLoosePlug = this.waxes.some((w) => !w.extracted && w.type === 'plug' && (w.adhesion <= 0.25 || w.hardness <= 0.45));
+        const hasLoosePlug = this.waxes.some(
+          (w) => !w.extracted && w.type === 'plug' && (w.adhesion <= 0.25 || w.hardness <= 0.45)
+        );
         recommendedTool = hasLoosePlug ? 'forceps' : 'scoop';
         stepText = hasLoosePlug
           ? `步骤 2/4：用【2 精密耳镊】整块拔出软化结石！（剩 ${bigWaxLeft} 块）`
@@ -1035,7 +1059,7 @@ class EarMinerEngine {
       if (!carryingLoose) {
         const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
         const inSafeExit = this._isInSafeExitChannel(this.toolPos.x, this.toolPos.y) && distT >= CanalGeometry.CANAL_R - 22;
-        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 12);
+        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, this.tool === 'scoop' ? 22 : 12);
         const touchingHair = !!this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 24);
 
         if (!inSafeExit && !touchingWax && !touchingHair && distT <= CanalGeometry.CANAL_R + 58) {
@@ -1125,32 +1149,35 @@ class EarMinerEngine {
       }
     }
 
-    // Contact topmost wax piece under scoop
-    const w = this._findTopWaxAt(tx, ty, 15);
+    // Contact topmost wax piece under scoop (prioritize wall_plaque & adhered chunks over tiny crumbs)
+    const w = this._findTopWaxAt(tx, ty, 18, true);
     if (!w) return;
 
-    const moveFactor = Math.min(2.4, 0.4 + toolSpeed / 210);
+    const moveFactor = Math.min(2.4, 0.35 + toolSpeed / 210);
 
     if (w.adhesion > 0.05) {
-      // Pry & crack!
-      const rate =
-        w.type === 'plug'
-          ? (0.24 + (1 - w.hardness) * 0.85) * moveFactor
-          : 1.15 * moveFactor;
+      // Slow, tactile peeling rate for big wall-plastered earwax slabs!
+      let rate = 1.15 * moveFactor;
+      if (w.type === 'plug') {
+        rate = (0.24 + (1 - w.hardness) * 0.85) * moveFactor;
+      } else if (w.needsScoop) {
+        // Requires steady back-and-forth scraping with the Ring Ear Scoop to slowly peel off the wall!
+        rate = (toolSpeed > 18 ? 0.42 + (1 - w.hardness) * 0.35 : 0.14) * moveFactor;
+      }
 
       w.adhesion = Math.max(0, w.adhesion - rate * dt);
       w.crackLevel = Math.min(1, 1 - w.adhesion / w.maxAdhesion);
       w.highlightFlash = 0.7;
 
-      // Shed crunchy flaky crumbs halfway through prying a crusty sheet!
-      if (w.type === 'crust' && w.crackLevel > 0.45 && !w.hasShedCrumbs) {
+      // Shed crunchy flaky crumbs halfway through scraping a crusty sheet or big wall plaque!
+      if ((w.type === 'crust' || w.type === 'wall_plaque') && w.crackLevel > 0.48 && !w.hasShedCrumbs) {
         this._shedDryCrumbs(w, 2);
         this.audio.playCrackCrunch(0.75);
       }
 
-      if (toolSpeed > 22) {
-        this.audio.playScrape(Math.min(1, toolSpeed / 320));
-        if (Math.random() < 0.42) {
+      if (toolSpeed > 20) {
+        this.audio.playScrape(Math.min(1, toolSpeed / 300));
+        if (Math.random() < 0.45) {
           this._spawnParticles(tx, ty, 2, {
             color: w.palette.hi,
             minSpd: 20,
@@ -1160,30 +1187,57 @@ class EarMinerEngine {
         }
       }
 
-      w.tugOffsetX = Math.max(-7, Math.min(7, this.toolPos.vx * 0.016));
-      w.tugOffsetY = Math.max(-7, Math.min(7, this.toolPos.vy * 0.016));
+      // Gently lift/peel inward toward center as player scrapes a wall plaque!
+      if (w.needsScoop) {
+        const inwardA = CanalGeometry.angleFromTunnel(w.anchorX, w.anchorY) + Math.PI;
+        const lift = w.crackLevel * 12;
+        w.tugOffsetX = Math.cos(inwardA) * lift + Math.max(-5, Math.min(5, this.toolPos.vx * 0.012));
+        w.tugOffsetY = Math.sin(inwardA) * lift + Math.max(-5, Math.min(5, this.toolPos.vy * 0.012));
+      } else {
+        w.tugOffsetX = Math.max(-7, Math.min(7, this.toolPos.vx * 0.016));
+        w.tugOffsetY = Math.max(-7, Math.min(7, this.toolPos.vy * 0.016));
+      }
 
       if (w.adhesion <= 0.05) {
         w.adhesion = 0;
         w.tugOffsetX = 0;
         w.tugOffsetY = 0;
-        this.audio.playCrackCrunch(w.type === 'plug' ? 1.2 : 0.9);
-        this.audio.playPeelSnap(w.rx / 40);
-        this.shake = Math.max(this.shake, w.type === 'plug' ? 6 : 3);
-        this._spawnParticles(w.x, w.y, 12, {
+        this.audio.playCrackCrunch(w.type === 'plug' || w.needsScoop ? 1.2 : 0.9);
+        this.audio.playPeelSnap(w.rx / 36);
+        this.shake = Math.max(this.shake, w.type === 'plug' || w.needsScoop ? 6 : 3);
+        this._spawnParticles(w.x, w.y, 14, {
           color: w.palette.hi,
           minSpd: 30,
           maxSpd: 105,
-          life: 0.55
+          life: 0.58
         });
 
-        if (w.type === 'plug') {
-          this._hint('老矿结石撬松啦！往圆镜外缘拖出，或换【2 精密耳镊】整块拔出！');
+        if (w.needsScoop) {
+          // Pops visibly inward off the ear wall — now ready for Precision Forceps to clamp & pull out!
+          w.scrapedLoose = true;
+          const inwardA = CanalGeometry.angleFromTunnel(w.anchorX, w.anchorY) + Math.PI;
+          w.x = w.anchorX + Math.cos(inwardA) * 18;
+          w.y = w.anchorY + Math.sin(inwardA) * 18;
+          this._setMood('enjoy', 2.2);
+          this._spawnFloatingText(w.x, w.y - 12, '✨ 刮松啦！快换夹子夹出', '#8af5c0');
+          this._hint(`🎉【${w.name}】已经刮松翘起！快切换【2 精密耳镊】把它整块夹出来！`);
+          this._emitHud();
+        } else if (w.type === 'plug') {
+          this._hint('老矿结石撬松啦！换【2 精密耳镊】或拖到底部绿色出口拔出！');
+          this.scoopedWax = w;
+        } else {
+          this.scoopedWax = w;
         }
-        this.scoopedWax = w;
       }
     } else {
-      // Loose piece: cradle immediately so dragging outward extracts cleanly!
+      // Already scraped-loose big wall plaques wait for Precision Forceps to clamp cleanly!
+      if (w.needsScoop && w.scrapedLoose) {
+        if (toolSpeed > 30) {
+          this._hint('这块大耳屎已经刮松翘起啦！切【2 精密耳镊】夹住拖向底部出口拔出！');
+        }
+        return;
+      }
+      // Small/regular loose pieces: cradle immediately on scoop
       this.scoopedWax = w;
       if (toolSpeed > 30) this.audio.playScrape(0.3);
     }
@@ -1839,7 +1893,7 @@ class EarMinerEngine {
       ctx.restore();
     }
 
-    // Subtle shimmer contour when a giant plug is softened and ready for extraction!
+    // Subtle shimmer contour when a giant plug is softened OR a wall_plaque is scraped loose & ready for forceps!
     if (w.type === 'plug' && w.hardness <= 0.4 && w.adhesion > 0.05) {
       const pulse = 0.45 + 0.35 * Math.sin(this.time * 5);
       ctx.beginPath();
@@ -1849,9 +1903,45 @@ class EarMinerEngine {
       ctx.strokeStyle = `rgba(170, 242, 255, ${pulse})`;
       ctx.lineWidth = 2.6;
       ctx.stroke();
+    } else if (w.needsScoop && w.scrapedLoose && !w.extracted) {
+      // Glowing emerald-gold contour signaling "刮松啦！快用夹子夹出来！"
+      const pulse = 0.5 + 0.35 * Math.sin(this.time * 6);
+      ctx.beginPath();
+      ctx.moveTo(w.points[0].x, w.points[0].y);
+      for (let i = 1; i < w.points.length; i++) ctx.lineTo(w.points[i].x, w.points[i].y);
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(130, 245, 186, ${pulse})`;
+      ctx.lineWidth = 3.0;
+      ctx.stroke();
+    } else if (w.needsScoop && !w.scrapedLoose && this.tool === 'scoop') {
+      // Subtle warm guide outline when Ring Ear Scoop is active so player spots wall-stuck slabs immediately!
+      const pulse = 0.32 + 0.25 * Math.sin(this.time * 4.5);
+      ctx.beginPath();
+      ctx.moveTo(w.points[0].x, w.points[0].y);
+      for (let i = 1; i < w.points.length; i++) ctx.lineTo(w.points[i].x, w.points[i].y);
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(255, 218, 118, ${pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
     }
 
     ctx.restore();
+
+    // Live scraping progress arc on wall_plaque while being slowly peeled up with the Ear Scoop!
+    if (w.needsScoop && !w.scrapedLoose && w.crackLevel > 0.03 && w.crackLevel < 0.99) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 20, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * w.crackLevel);
+      ctx.strokeStyle = '#ffd86e';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff5d1';
+      ctx.fillText(`刮松 ${Math.round(w.crackLevel * 100)}%`, cx, cy + 4);
+      ctx.restore();
+    }
   }
 
   _drawDroplets(ctx) {

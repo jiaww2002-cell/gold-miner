@@ -2,8 +2,8 @@
 
 (function () {
   const TOOL_META = {
-    scoop: { name: '环形耳勺', hint: '按住撬裂酥脆鳞片，撬松后拖向圆镜边缘拔出' },
-    forceps: { name: '精密耳镊', hint: '夹住粗毛拉断拔除，或夹稳软化大结石拖出圆镜' },
+    scoop: { name: '环形耳勺', hint: '按住贴着耳壁慢慢刮松粘死的大块耳屎，刮松后换夹子夹出' },
+    forceps: { name: '精密耳镊', hint: '拔除粗毛，并把耳勺刮松的粘壁大耳屎与软化结石整块夹出' },
     drops: { name: '软化滴剂', hint: '按住向硬结石喷洒起泡，大幅软化老矿' },
     suction: { name: '负压微吸', hint: '按住开启强劲吸力，靠近碎屑一键吸光' },
     swab: { name: '医用棉签', hint: '按住轻擦耳道内的黄色油渍，直至干净闪亮' },
@@ -243,7 +243,15 @@
     addItem(wax) {
       trayEmptyHint.classList.add('hidden');
       const scale =
-        wax.type === 'plug' ? 0.38 : wax.type === 'crust' ? 0.45 : wax.type === 'wall_skin' ? 0.52 : 0.85;
+        wax.type === 'plug'
+          ? 0.38
+          : wax.type === 'wall_plaque'
+          ? 0.46
+          : wax.type === 'crust'
+          ? 0.45
+          : wax.type === 'wall_skin'
+          ? 0.52
+          : 0.85;
       const angle = Math.random() * Math.PI * 2;
       const dist = Math.random() * (wax.type === 'plug' ? 32 : 66);
       const targetX = this.W * 0.5 + Math.cos(angle) * dist * 1.2;

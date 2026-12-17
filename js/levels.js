@@ -34,8 +34,8 @@ function generateCraggyPoly(type, rx, ry, seed = Math.random() * 1000) {
     let px = Math.cos(a) * rx * rMod;
     let py = Math.sin(a) * ry * rMod;
 
-    if (type === 'wall_skin') {
-      py += (px * px) / (rx * 3.4);
+    if (type === 'wall_skin' || type === 'wall_plaque') {
+      py += (px * px) / (rx * (type === 'wall_plaque' ? 3.8 : 3.4));
     }
     pts.push({ x: px, y: py });
   }
@@ -50,6 +50,11 @@ const WAX_PALETTES = {
   wall_skin: [
     { hi: '#fbf5dc', mid: '#eadba4', low: '#c7aa63', dark: '#7c5924', rim: '#8f6b32' },
     { hi: '#f7ecc9', mid: '#e0c984', low: '#b9964a', dark: '#6d4a1b', rim: '#825b26' }
+  ],
+  // Big thick golden-brown slabs plastered tightly onto the curved ear canal wall (MUST scrape up with Ear Scoop first!)
+  wall_plaque: [
+    { hi: '#f2d98d', mid: '#cfa245', low: '#96631c', dark: '#4a2509', rim: '#5e320d' },
+    { hi: '#ebd082', mid: '#c49137', low: '#885616', dark: '#421e07', rim: '#562a0b' }
   ],
   plug: [
     { hi: '#d6a44b', mid: '#9e5c1f', low: '#612d0b', dark: '#2d1103', rim: '#3c1805' },
@@ -76,13 +81,22 @@ function createWaxPiece(cfg) {
   if (cfg.polarAngle !== undefined && cfg.polarR !== undefined) {
     x = CanalGeometry.TUNNEL_CX + Math.cos(cfg.polarAngle) * cfg.polarR;
     y = CanalGeometry.TUNNEL_CY + Math.sin(cfg.polarAngle) * cfg.polarR;
-    if (type === 'wall_skin' && cfg.angle === undefined) {
+    if ((type === 'wall_skin' || type === 'wall_plaque') && cfg.angle === undefined) {
       angle = cfg.polarAngle + Math.PI * 0.5;
     }
   }
 
   const area = Math.PI * rx * ry;
-  const density = type === 'plug' ? 0.013 : type === 'crust' ? 0.0075 : type === 'wall_skin' ? 0.005 : 0.0035;
+  const density =
+    type === 'plug'
+      ? 0.013
+      : type === 'wall_plaque'
+      ? 0.011
+      : type === 'crust'
+      ? 0.0075
+      : type === 'wall_skin'
+      ? 0.005
+      : 0.0035;
   const weightMg = Math.max(0.6, +(area * density).toFixed(1));
   const layer = cfg.layer ?? (type === 'plug' ? 0 : type === 'crust' ? 1 : 2);
 
@@ -90,6 +104,8 @@ function createWaxPiece(cfg) {
     cfg.adhesion !== undefined
       ? cfg.adhesion
       : type === 'plug'
+      ? 1.0
+      : type === 'wall_plaque'
       ? 1.0
       : type === 'crust'
       ? 0.68
@@ -102,6 +118,8 @@ function createWaxPiece(cfg) {
       ? cfg.hardness
       : type === 'plug'
       ? 0.9
+      : type === 'wall_plaque'
+      ? 0.65
       : type === 'crust'
       ? 0.42
       : type === 'wall_skin'
@@ -109,7 +127,8 @@ function createWaxPiece(cfg) {
       : 0.1;
 
   const strata = [];
-  const strataCount = type === 'crumb' ? 2 : type === 'wall_skin' ? 6 : type === 'crust' ? 11 : 14;
+  const strataCount =
+    type === 'crumb' ? 2 : type === 'wall_skin' ? 6 : type === 'wall_plaque' ? 12 : type === 'crust' ? 11 : 14;
   for (let i = 0; i < strataCount; i++) {
     const a = Math.random() * Math.PI * 2;
     const d = Math.random() * 0.55;
@@ -161,11 +180,16 @@ function createWaxPiece(cfg) {
       cfg.name ||
       (type === 'plug'
         ? '深层巨型耳结石'
+        : type === 'wall_plaque'
+        ? '粘壁大块老耳屎'
         : type === 'crust'
         ? '酥脆叠层金鳞'
         : type === 'wall_skin'
         ? '贴壁老耳皮'
         : '干脆碎屑'),
+    needsScoop: cfg.needsScoop ?? type === 'wall_plaque',
+    scrapedLoose: false,
+    polarAngle: cfg.polarAngle,
     layer,
     x,
     y,
@@ -281,7 +305,7 @@ const LEVELS = [
       quote: '“最近右耳闷得像塞了棉花，戴耳机听歌都闷闷的，麻烦帮我彻底清一下！”'
     },
     story:
-      '【解压挖耳屎标准流程】先用【2 耳镊】拔掉挡路的几根粗耳毛 → 【1 耳勺】撬裂酥黄叠层鳞片并拖向圆镜边缘拔出 → 【4 微吸】扫光碎屑 → 最后【5 医用棉签】擦净油渍收尾！',
+      '【耳勺 + 夹子黄金配合】先用【2 精密耳镊】拔粗毛 → 用【1 环形耳勺】沿着耳壁把粘死的大块耳屎慢慢刮松翘起 → 再换【2 精密耳镊】整块夹出 → 【4 微吸】吸碎屑 + 【5 医用棉签】擦油收尾！',
     build() {
       const waxes = [];
       waxes.push(
@@ -325,28 +349,39 @@ const LEVELS = [
           hardness: 0.36
         })
       );
+      // Big thick earwax slabs plastered flush to the ear canal wall — MUST scrape up with Ring Ear Scoop first!
       waxes.push(
         createWaxPiece({
-          type: 'crust',
-          name: '右侧层叠黄垢',
-          x: CanalGeometry.TUNNEL_CX + 56,
-          y: CanalGeometry.TUNNEL_CY - 20,
-          rx: 48,
-          ry: 38,
-          angle: -0.5,
-          layer: 1,
-          adhesion: 0.56,
-          hardness: 0.34
+          type: 'wall_plaque',
+          name: '左壁粘死大块耳屎',
+          polarAngle: 2.85,
+          polarR: 132,
+          rx: 66,
+          ry: 30,
+          layer: 2,
+          adhesion: 1.0
         })
       );
-      [-2.35, -0.65, 0.5, 1.4, 2.35].forEach((a, idx) => {
+      waxes.push(
+        createWaxPiece({
+          type: 'wall_plaque',
+          name: '右壁粘死大块耳屎',
+          polarAngle: -0.18,
+          polarR: 132,
+          rx: 68,
+          ry: 31,
+          layer: 2,
+          adhesion: 1.0
+        })
+      );
+      [-1.75, -0.85, 0.72].forEach((a, idx) => {
         waxes.push(
           createWaxPiece({
             type: 'wall_skin',
             polarAngle: a,
-            polarR: 138 + (idx % 2) * 8,
-            rx: 46 + Math.random() * 14,
-            ry: 18 + Math.random() * 5,
+            polarR: 140 + (idx % 2) * 6,
+            rx: 46 + Math.random() * 12,
+            ry: 18 + Math.random() * 4,
             layer: 2,
             adhesion: 0.52
           })
@@ -375,16 +410,17 @@ const LEVELS = [
       const waxes = [];
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + 0.15;
+        const isBigPlaque = i === 0 || i === 3 || i === 5;
         waxes.push(
           createWaxPiece({
-            type: 'wall_skin',
-            name: '环壁整片老耳皮',
+            type: isBigPlaque ? 'wall_plaque' : 'wall_skin',
+            name: isBigPlaque ? '环壁粘死厚耳屎' : '环壁整片老耳皮',
             polarAngle: a,
-            polarR: 136 + (i % 2) * 8,
-            rx: 56,
-            ry: 21,
+            polarR: isBigPlaque ? 132 : 138 + (i % 2) * 6,
+            rx: isBigPlaque ? 66 : 52,
+            ry: isBigPlaque ? 29 : 20,
             layer: i % 2 === 0 ? 2 : 1,
-            adhesion: 0.54
+            adhesion: isBigPlaque ? 1.0 : 0.54
           })
         );
       }
@@ -470,16 +506,18 @@ const LEVELS = [
           hardness: 0.46
         })
       );
-      [-2.1, -0.4, 0.9, 2.2].forEach((a) => {
+      [-2.15, -0.35, 0.85, 2.45].forEach((a, idx) => {
+        const isPlaque = idx === 0 || idx === 1;
         waxes.push(
           createWaxPiece({
-            type: 'wall_skin',
+            type: isPlaque ? 'wall_plaque' : 'wall_skin',
+            name: isPlaque ? '耳壁厚贴老耳屎' : '贴壁老耳皮',
             polarAngle: a,
-            polarR: 142,
-            rx: 48,
-            ry: 18,
+            polarR: isPlaque ? 134 : 142,
+            rx: isPlaque ? 66 : 48,
+            ry: isPlaque ? 28 : 18,
             layer: 2,
-            adhesion: 0.58
+            adhesion: isPlaque ? 1.0 : 0.58
           })
         );
       });
@@ -553,15 +591,17 @@ const LEVELS = [
         })
       );
       for (let i = 0; i < 6; i++) {
+        const isPlaque = i === 0 || i === 2 || i === 4;
         waxes.push(
           createWaxPiece({
-            type: 'wall_skin',
+            type: isPlaque ? 'wall_plaque' : 'wall_skin',
+            name: isPlaque ? '顽固粘壁大块垢' : '贴壁老耳皮',
             polarAngle: (i / 6) * Math.PI * 2,
-            polarR: 140,
-            rx: 46,
-            ry: 17,
+            polarR: isPlaque ? 132 : 140,
+            rx: isPlaque ? 68 : 46,
+            ry: isPlaque ? 30 : 17,
             layer: 2,
-            adhesion: 0.6
+            adhesion: isPlaque ? 1.0 : 0.6
           })
         );
       }
@@ -620,15 +660,17 @@ const LEVELS = [
         );
       });
       for (let i = 0; i < 7; i++) {
+        const isPlaque = i === 0 || i === 2 || i === 5;
         waxes.push(
           createWaxPiece({
-            type: 'wall_skin',
+            type: isPlaque ? 'wall_plaque' : 'wall_skin',
+            name: isPlaque ? '百年贴壁巨型厚垢' : '贴壁老耳皮',
             polarAngle: (i / 7) * Math.PI * 2 + 0.2,
-            polarR: 142,
-            rx: 50,
-            ry: 18,
+            polarR: isPlaque ? 132 : 142,
+            rx: isPlaque ? 70 : 50,
+            ry: isPlaque ? 30 : 18,
             layer: 2,
-            adhesion: 0.64
+            adhesion: isPlaque ? 1.0 : 0.64
           })
         );
       }
@@ -702,15 +744,17 @@ const LEVELS = [
       }
       const wallCount = 5 + Math.floor(Math.random() * 3);
       for (let i = 0; i < wallCount; i++) {
+        const isPlaque = i < 3;
         waxes.push(
           createWaxPiece({
-            type: 'wall_skin',
-            polarAngle: (i / wallCount) * Math.PI * 2 + Math.random() * 0.3,
-            polarR: 136 + Math.random() * 10,
-            rx: 44 + Math.random() * 16,
-            ry: 16 + Math.random() * 6,
+            type: isPlaque ? 'wall_plaque' : 'wall_skin',
+            name: isPlaque ? '盲盒粘壁大块耳屎' : '贴壁老耳皮',
+            polarAngle: (i / wallCount) * Math.PI * 2 + Math.random() * 0.25,
+            polarR: isPlaque ? 132 : 138 + Math.random() * 8,
+            rx: isPlaque ? 62 + Math.random() * 14 : 44 + Math.random() * 14,
+            ry: isPlaque ? 26 + Math.random() * 6 : 16 + Math.random() * 6,
             layer: 2,
-            adhesion: 0.54 + Math.random() * 0.14
+            adhesion: isPlaque ? 1.0 : 0.54 + Math.random() * 0.14
           })
         );
       }
