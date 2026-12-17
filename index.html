@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>黄金矿工 · 可视解压采耳馆</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">⛏️</div>
+        <div class="brand-text">
+          <h1>黄金矿工 <span class="badge">可视采耳 ASMR</span></h1>
+          <p class="subtitle">内窥镜高清实景 · 沉浸式解压掘金体验</p>
+        </div>
+      </div>
+
+      <div class="top-stats">
+        <div class="stat-pill">
+          <span class="stat-label">当前矿区</span>
+          <select id="levelSelect" class="level-select" aria-label="选择关卡"></select>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">清理进度</span>
+          <div class="progress-wrap">
+            <div class="progress-bar"><div id="cleanFill" class="progress-fill"></div></div>
+            <span id="cleanPct" class="stat-value">0%</span>
+          </div>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">顾客舒适度</span>
+          <div class="progress-wrap">
+            <div class="progress-bar comfort-bar"><div id="comfortFill" class="progress-fill comfort-fill"></div></div>
+            <span id="comfortPct" class="stat-value">100%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnAudio" class="icon-btn" title="开关 ASMR 音效 (M)">🔊 音效开</button>
+        <button id="btnLight" class="icon-btn" title="调节内窥镜补光">💡 柔光</button>
+        <button id="btnReset" class="icon-btn" title="重新开采本关 (R)">↻ 重置</button>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="main-stage">
+      <!-- Left: Endoscope Viewport -->
+      <section class="viewport-section">
+        <div class="scope-frame">
+          <div class="scope-hud scope-hud-tl">
+            <span class="rec-dot"></span>
+            <span>HD-SCOPE 4K</span>
+            <span class="hud-sep">|</span>
+            <span id="hudDepth">焦距 12.4mm</span>
+          </div>
+          <div class="scope-hud scope-hud-tr">
+            <span id="hudToolName">环形耳勺</span>
+            <span class="hud-sep">|</span>
+            <span id="hudActionHint">按住刮剥并向左拖出</span>
+          </div>
+
+          <canvas id="gameCanvas" width="960" height="580"></canvas>
+
+          <!-- Floating Feedback Toast inside Viewport -->
+          <div id="toastBanner" class="toast-banner" aria-live="polite"></div>
+
+          <!-- Exit Zone Indicator -->
+          <div class="exit-zone-tag">← 拖出耳道口回收</div>
+          <div class="eardrum-zone-tag">鼓膜区 · 轻柔操作 →</div>
+        </div>
+
+        <!-- Bottom Tool Dock -->
+        <nav class="tool-dock" aria-label="采耳工具栏">
+          <button class="tool-btn active" data-tool="scoop" data-key="1">
+            <span class="tool-key">1</span>
+            <span class="tool-emoji">🥄</span>
+            <span class="tool-name">环形耳勺</span>
+            <span class="tool-desc">刮剥薄片 · 撬松软垢</span>
+          </button>
+          <button class="tool-btn" data-tool="forceps" data-key="2">
+            <span class="tool-key">2</span>
+            <span class="tool-emoji">✂️</span>
+            <span class="tool-name">精密耳镊</span>
+            <span class="tool-desc">按住夹紧 · 整块拔出</span>
+          </button>
+          <button class="tool-btn" data-tool="drops" data-key="3">
+            <span class="tool-key">3</span>
+            <span class="tool-emoji">💧</span>
+            <span class="tool-name">软化滴剂</span>
+            <span class="tool-desc">起泡软化 · 瓦解老矿</span>
+          </button>
+          <button class="tool-btn" data-tool="suction" data-key="4">
+            <span class="tool-key">4</span>
+            <span class="tool-emoji">🌀</span>
+            <span class="tool-name">负压微吸</span>
+            <span class="tool-desc">强劲吸除 · 碎屑残渣</span>
+          </button>
+          <button class="tool-btn" data-tool="feather" data-key="5">
+            <span class="tool-key">5</span>
+            <span class="tool-emoji">🪶</span>
+            <span class="tool-name">鹅毛棒</span>
+            <span class="tool-desc">轻抚耳道 · 恢复舒适</span>
+          </button>
+        </nav>
+      </section>
+
+      <!-- Right: Golden Specimen Tray & Info Panel -->
+      <aside class="side-panel">
+        <div class="panel-card tray-card">
+          <div class="panel-header">
+            <h2>🏆 黄金战利品盘</h2>
+            <span id="goldWeight" class="gold-weight">0.0 mg</span>
+          </div>
+          <div class="tray-canvas-wrap">
+            <canvas id="trayCanvas" width="320" height="240"></canvas>
+            <div id="trayEmptyHint" class="tray-empty-hint">将挖出的“金矿”拖到左侧耳道口<br/>即可落入收藏盘称重</div>
+          </div>
+          <div class="tray-metrics">
+            <div class="metric-box">
+              <span class="metric-label">收获件数</span>
+              <span id="pieceCount" class="metric-val">0 块</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">最大单块</span>
+              <span id="maxPiece" class="metric-val">0.0 mg</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">矿工评级</span>
+              <span id="minerRank" class="metric-val rank-val">见习矿工</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card guide-card">
+          <div class="panel-header">
+            <h2>📋 采耳矿区说明</h2>
+            <span id="levelDiff" class="diff-tag">入门</span>
+          </div>
+          <p id="levelStory" class="level-story"></p>
+          <div class="tips-list">
+            <div class="tip-row"><span class="tip-dot gold"></span><span><b>薄片金箔：</b>用 <b>耳勺</b> 沿耳壁刮下，或用 <b>耳镊</b> 夹剥</span></div>
+            <div class="tip-row"><span class="tip-dot amber"></span><span><b>硬核老矿：</b>先滴 <b>软化滴剂</b> 起泡，再撬边 + <b>耳镊</b> 整块拔出</span></div>
+            <div class="tip-row"><span class="tip-dot sand"></span><span><b>碎屑金砂：</b>切换 <b>负压微吸</b> 一键扫光</span></div>
+            <div class="tip-row"><span class="tip-dot pink"></span><span><b>呵护耳道：</b>别猛戳耳壁和鼓膜，不舒服时用 <b>鹅毛棒</b> 抚平</span></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Level Complete Celebration Modal -->
+  <div id="victoryModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
+    <div class="modal-card">
+      <div class="modal-sparkles">✨ 🏆 ✨</div>
+      <h2 id="victoryTitle">耳道清爽通透 · 开采大捷！</h2>
+      <p id="victorySub" class="modal-sub">洁净如镜的鼓膜重见天日，太解压了！</p>
+
+      <div class="report-grid">
+        <div class="report-item">
+          <span class="report-k">本关总克重</span>
+          <span id="repWeight" class="report-v gold-text">0 mg</span>
+        </div>
+        <div class="report-item">
+          <span class="report-k">收获金矿数</span>
+          <span id="repPieces" class="report-v">0 块</span>
+        </div>
+        <div class="report-item">
+          <span class="report-k">顾客舒适度</span>
+          <span id="repComfort" class="report-v">100%</span>
+        </div>
+        <div class="report-item">
+          <span class="report-k">鉴宝称号</span>
+          <span id="repRank" class="report-v gold-text">黄金采耳大师</span>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnReplay" class="btn-secondary">再挖一次</button>
+        <button id="btnNextLevel" class="btn-primary">前往下一矿区 →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
