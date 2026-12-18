@@ -49,6 +49,10 @@ class EarMinerEngine {
     this.lastHintTime = 0;
     this.wallBumpCooldown = 0;
     this.extractGraceTimer = 0;
+    this.touchSettleGrace = 0;
+    this.isTouchActive = false;
+    this.touchRaw = { x: this.TCX, y: this.TCY + 75 };
+    this.smoothSpeed = 0;
     this.forceLevel = 0; // 0..1 live hand force indicator for user control
 
     // Generate live swaying rim hairs around the 360° canal entrance
@@ -380,30 +384,63 @@ class EarMinerEngine {
     w.spriteOy = oy;
   }
 
+  _clampInsideLens(x, y) {
+    const dx = x - this.CX;
+    const dy = y - this.CY;
+    const d = Math.hypot(dx, dy);
+    const maxR = CanalGeometry.LENS_R - 14;
+    if (d > maxR) {
+      return { x: this.CX + (dx / d) * maxR, y: this.CY + (dy / d) * maxR };
+    }
+    return { x, y };
+  }
+
   _bindEvents() {
-    const getPos = (e) => {
+    const getPos = (e, isTouch) => {
       const rect = this.canvas.getBoundingClientRect();
-      const clientX = e.touches && e.touches.length ? e.touches[0].clientX : e.clientX;
-      const clientY = e.touches && e.touches.length ? e.touches[0].clientY : e.clientY;
-      return {
-        x: ((clientX - rect.left) / rect.width) * this.S,
-        y: ((clientY - rect.top) / rect.height) * this.S
-      };
+      const src = isTouch && e.touches && e.touches.length ? e.touches[0] : e;
+      const rx = ((src.clientX - rect.left) / rect.width) * this.S;
+      const ry = ((src.clientY - rect.top) / rect.height) * this.S;
+
+      if (isTouch) {
+        this.touchRaw.x = rx;
+        this.touchRaw.y = ry;
+        // Shift tool tip above fingertip so finger never blocks view of earwax/eardrum!
+        // Smoothly taper offset near very bottom so pulling down into the green safe exit is effortless.
+        const bottomTaper = ry > 575 ? Math.max(0.25, 1 - (ry - 575) / 105) : 1;
+        return this._clampInsideLens(rx, ry - 48 * bottomTaper);
+      }
+      return this._clampInsideLens(rx, ry);
     };
 
     const onDown = (e) => {
+      const isTouch = !!(e.touches && e.touches.length);
       e.preventDefault();
       this.audio.ensureInit();
-      const p = getPos(e);
+      this.isTouchActive = isTouch;
+      const p = getPos(e, isTouch);
       this.pointer.x = p.x;
       this.pointer.y = p.y;
       this.pointer.down = true;
       this.pointer.inside = true;
+
+      if (isTouch) {
+        // Snap tool cleanly onto touched spot with ZERO teleport velocity spike so it never flies through the eardrum!
+        this.toolPos.x = p.x;
+        this.toolPos.y = p.y;
+        this.toolPos.vx = 0;
+        this.toolPos.vy = 0;
+        this.smoothSpeed = 0;
+        this.touchSettleGrace = 0.28;
+      }
+
       this._onToolPress();
     };
 
     const onMove = (e) => {
-      const p = getPos(e);
+      const isTouch = !!(e.touches && e.touches.length);
+      if (isTouch) this.isTouchActive = true;
+      const p = getPos(e, isTouch);
       this.pointer.x = p.x;
       this.pointer.y = p.y;
       this.pointer.inside = true;
@@ -418,7 +455,7 @@ class EarMinerEngine {
 
     const onLeave = () => {
       this.pointer.inside = false;
-      if (this.pointer.down) {
+      if (this.pointer.down && !this.isTouchActive) {
         this.pointer.down = false;
         this._onToolRelease();
       }
@@ -441,6 +478,7 @@ class EarMinerEngine {
       { passive: false }
     );
     window.addEventListener('touchend', onUp);
+    window.addEventListener('touchcancel', onUp);
   }
 
   loadLevel(levelObj) {
@@ -474,6 +512,8 @@ class EarMinerEngine {
     this.floatingTexts = [];
     this.wallBlushes = [];
     this.extractGraceTimer = 0;
+    this.touchSettleGrace = 0;
+    this.smoothSpeed = 0;
     this.forceLevel = 0;
     this.audio.setSuctionActive(false);
     this._emitHud();
@@ -599,8 +639,12 @@ class EarMinerEngine {
   }
 
   _tryGrabForceps() {
+    // Generous grab tolerance on mobile touchscreens
+    const hairDist = this.isTouchActive ? 38 : 26;
+    const waxPad = this.isTouchActive ? 24 : 16;
+
     // 1. Check blocking coarse ear hairs first (classic "解压挖耳屎" step 1!)
-    const hair = this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 26);
+    const hair = this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, hairDist);
     if (hair) {
       this.grabbedHair = hair;
       hair.pullX = this.toolPos.x;
@@ -609,7 +653,7 @@ class EarMinerEngine {
     }
 
     // 2. Otherwise grab topmost wax piece
-    const best = this._findTopWaxAt(this.toolPos.x, this.toolPos.y, 16);
+    const best = this._findTopWaxAt(this.toolPos.x, this.toolPos.y, waxPad);
     if (best) {
       // Wall-plastered big earwax slabs MUST be slowly scraped loose with the Ring Ear Scoop first!
       if (best.needsScoop && !best.scrapedLoose && best.adhesion > 0.08) {
@@ -990,6 +1034,7 @@ class EarMinerEngine {
     this.time += dt;
     if (this.wallBumpCooldown > 0) this.wallBumpCooldown -= dt;
     if (this.extractGraceTimer > 0) this.extractGraceTimer -= dt;
+    if (this.touchSettleGrace > 0) this.touchSettleGrace -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
     if (this.moodTimer > 0) {
       this.moodTimer -= dt;
@@ -1019,9 +1064,12 @@ class EarMinerEngine {
     this.toolPos.vx = (this.toolPos.x - prevX) / Math.max(0.001, dt);
     this.toolPos.vy = (this.toolPos.y - prevY) / Math.max(0.001, dt);
     const toolSpeed = Math.hypot(this.toolPos.vx, this.toolPos.vy);
+    // Low-pass filter speed & soften mobile touch jitter so finger drags feel smooth and fair
+    this.smoothSpeed += (toolSpeed - this.smoothSpeed) * Math.min(1, dt * (this.isTouchActive ? 10 : 18));
+    const effectiveSpeed = this.isTouchActive ? this.smoothSpeed * 0.62 : toolSpeed;
 
     // Smooth real-time hand force indicator (0..1) so player can visibly control speed & pressure
-    const rawForce = this.pointer.down ? Math.min(1, toolSpeed / 540) : 0;
+    const rawForce = this.pointer.down ? Math.min(1, effectiveSpeed / 540) : 0;
     this.forceLevel += (rawForce - this.forceLevel) * Math.min(1, dt * 11);
 
     // Animate forceps jaws
@@ -1046,6 +1094,7 @@ class EarMinerEngine {
       !this.failed &&
       !this.completed &&
       this.extractGraceTimer <= 0 &&
+      this.touchSettleGrace <= 0 &&
       this.pointer.down &&
       this.tool !== 'feather' &&
       this.tool !== 'drops' &&
@@ -1059,19 +1108,20 @@ class EarMinerEngine {
       if (!carryingLoose) {
         const distT = CanalGeometry.distFromTunnel(this.toolPos.x, this.toolPos.y);
         const inSafeExit = this._isInSafeExitChannel(this.toolPos.x, this.toolPos.y) && distT >= CanalGeometry.CANAL_R - 22;
-        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, this.tool === 'scoop' ? 22 : 12);
-        const touchingHair = !!this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, 24);
+        const waxProtectPad = this.isTouchActive ? 26 : this.tool === 'scoop' ? 22 : 12;
+        const touchingWax = !!this._findTopWaxAt(this.toolPos.x, this.toolPos.y, waxProtectPad);
+        const touchingHair = !!this._findCoarseHairAt(this.toolPos.x, this.toolPos.y, this.isTouchActive ? 34 : 24);
 
         if (!inSafeExit && !touchingWax && !touchingHair && distT <= CanalGeometry.CANAL_R + 58) {
           // Closeness to eardrum: 0 at shallow outer rim (r=240) -> 1.0 right at eardrum (r<=72)
           const closeness = Math.max(0, Math.min(1, (240 - distT) / (240 - 72)));
-          // Deeper skin near the eardrum is far more sensitive, requiring gentler hand speed!
-          const speedThreshold = Math.max(65, 225 - closeness * 155);
+          // Deeper skin near the eardrum is more sensitive; slightly gentler threshold on mobile touch
+          const mobileBuf = this.isTouchActive ? 38 : 0;
+          const speedThreshold = Math.max(85, 225 - closeness * 145) + mobileBuf;
 
-          if (toolSpeed >= speedThreshold) {
-            const forceBoost = Math.min(1.5, 0.85 + (toolSpeed - speedThreshold) / 360);
-            if (distT < CanalGeometry.EARDRUM_R && this._isEardrumExposed()) {
-              // Direct eardrum hit — maximum sensitivity!
+          if (effectiveSpeed >= speedThreshold) {
+            const forceBoost = Math.min(1.5, 0.85 + (effectiveSpeed - speedThreshold) / 360);
+            if (distT < CanalGeometry.EARDRUM_R - 12 && this._isEardrumExposed()) {
               const dmg = Math.round((16 + closeness * 6) * forceBoost);
               this._hurtComfort(
                 dmg,
@@ -1081,7 +1131,6 @@ class EarMinerEngine {
                 `鼓膜剧痛 -${dmg}%`
               );
             } else if (distT < 152) {
-              // Inner deep pink canal wall (right around the eardrum — escalates steeply as distT shrinks!)
               const dmg = Math.round((6 + closeness * 10) * forceBoost);
               const label = closeness > 0.68 ? `临近鼓膜 -${dmg}%` : `深层耳壁 -${dmg}%`;
               this._hurtComfort(
@@ -1092,7 +1141,6 @@ class EarMinerEngine {
                 label
               );
             } else {
-              // Shallow outer pink rim around the earwax — light penalty controlled by hand speed
               const dmg = Math.round((3 + closeness * 4) * forceBoost);
               this._hurtComfort(
                 dmg,
@@ -1150,7 +1198,7 @@ class EarMinerEngine {
     }
 
     // Contact topmost wax piece under scoop (prioritize wall_plaque & adhered chunks over tiny crumbs)
-    const w = this._findTopWaxAt(tx, ty, 18, true);
+    const w = this._findTopWaxAt(tx, ty, this.isTouchActive ? 25 : 18, true);
     if (!w) return;
 
     const moveFactor = Math.min(2.4, 0.35 + toolSpeed / 210);
@@ -1657,8 +1705,9 @@ class EarMinerEngine {
     // 10. Dynamic LED endoscope ring light & subtle lens bloom
     this._drawEndoscopeLighting(ctx);
 
-    // 11. Safe bottom exit channel + force-controlled outer earwax rim indicator + live hand force meter
+    // 11. Safe bottom exit channel + force-controlled outer earwax rim indicator + live hand force meter + mobile touch guide
     this._drawSafeExitAndRimGuide(ctx);
+    this._drawTouchGuide(ctx);
     this._drawForceIndicator(ctx);
 
     // 12. Floating +mg text
@@ -2291,6 +2340,27 @@ class EarMinerEngine {
     ctx.fillStyle = `rgba(218, 255, 234, ${carrying ? 0.95 : 0.68})`;
     ctx.fillText(carrying ? '⬇ 拖到这里安全拔出 ⬇' : '⬇ 安全出口（拉出不扣分）', this.TCX, this.TCY + CanalGeometry.EXTRACT_R + 22);
 
+    ctx.restore();
+  }
+
+  // Mobile touch offset visual guide: faint ring at fingertip + dashed stem to unobstructed tool tip above!
+  _drawTouchGuide(ctx) {
+    if (!this.isTouchActive || !this.pointer.down || this.failed || this.completed) return;
+    ctx.save();
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(this.touchRaw.x, this.touchRaw.y);
+    ctx.lineTo(this.toolPos.x, this.toolPos.y);
+    ctx.strokeStyle = 'rgba(255, 240, 200, 0.35)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(this.touchRaw.x, this.touchRaw.y, 14, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 240, 200, 0.4)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
     ctx.restore();
   }
 
